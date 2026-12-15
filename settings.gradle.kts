@@ -9,10 +9,10 @@ pluginManagement {
 rootProject.name = "module-payment"
 
 // 框架
-includeBuild("../neton")
+includeBuild(file("../neton").canonicalFile)
 
 // canonicalize：统一用 ../../Neton/ 前缀指向 Neton canonical 工作区（跨工作区一致）
 
 // 会员模块（canonical）
-includeBuild("../../Neton/neton-application-module-system")
-includeBuild("../../Neton/neton-application-module-account")
+includeBuild("../neton-application-module-system")
+includeBuild("../neton-application-module-account")
