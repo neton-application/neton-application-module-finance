@@ -194,7 +194,7 @@ class PayOrderLogic(
             if (original.channelCode != channelCode || original.channelOrderNo != result.platformOrderNo) return false
             // 支付宝通知只触发逐笔核实，不按累计退款金额记账。
             val rows = PayRefundTable.query { where { PayRefund::orderId eq original.id } }.list()
-            return rows.isNotEmpty() && rows.all { it.status != 1 || syncRefund(it.id)?.status == 2 }
+            return rows.isNotEmpty() && rows.all { it.status !in setOf(1,4,6) || syncRefund(it.id)?.status == 2 }
         }
         if (result.state != PlatformOrderState.SUCCESS) return false
         val order = PayOrderTable.oneWhere { PayOrder::merchantOrderId eq result.merchantOrderId }
@@ -492,7 +492,7 @@ class PayOrderLogic(
         // 异步退款的平台受理后，订单在回调到来前仍是「已支付」，此时可以再发起一笔：
         // 每笔单独看都不超过订单金额，合起来却能退超。处理中与成功的都算进已退。
         val alreadyRefunded = PayRefundTable.query { where { PayRefund::orderId eq order.id } }.list()
-            .filter { it.status == REFUND_STATUS_PROCESSING || it.status == REFUND_STATUS_SUCCESS }
+            .filter { it.status in setOf(1,2,4,5,6) }
             .sumOf { it.refundPrice }
         if (refundAmount > order.price - alreadyRefunded) {
             throw BadRequestException(
@@ -515,28 +515,100 @@ class PayOrderLogic(
     }
 
     suspend fun syncRefund(id: Long): PayRefund? = PayRefundTable.get(id)?.let {
-        if (it.status == 1) dispatchRefund(it,false) else it
+        if (it.status in setOf(1,4,6)) dispatchRefund(it,false) else it
     }
 
     private suspend fun dispatchRefund(row: PayRefund, submit: Boolean): PayRefund {
         val order = PayOrderTable.get(row.orderId) ?: return row
-        val route = resolveRoute(row.channelCode) ?: return row
+        val route = resolveRoute(row.channelCode) ?: return recordCheck(row,"UNAVAILABLE")
         val cmd = RefundCommand(order.merchantOrderId,row.merchantRefundId,row.refundPrice,row.payPrice,row.reason)
-        val result = if (route.platform.sandbox) {
-            if (submit) {
-                db.execute("INSERT INTO finance_sandbox_refunds(refund_id,amount) VALUES (:id,:amount) ON CONFLICT DO NOTHING",
-                    mapOf("id" to row.id,"amount" to row.refundPrice))
-                return row
+        val result = try {
+            kotlinx.coroutines.withTimeoutOrNull(15_000L) {
+                if (route.platform.sandbox) {
+                    if (submit) {
+                        db.execute("INSERT INTO finance_sandbox_refunds(refund_id,amount) VALUES (:id,:amount) ON CONFLICT DO NOTHING",
+                            mapOf("id" to row.id,"amount" to row.refundPrice))
+                        return@withTimeoutOrNull null
+                    }
+                    val receipt = db.fetchAll("SELECT amount FROM finance_sandbox_refunds WHERE refund_id=:id",
+                        mapOf("id" to row.id)).firstOrNull() ?: throw channel.RefundNotFound()
+                    channel.RefundResult(row.merchantRefundId,"SANDBOX-REFUND-"+row.merchantRefundId,true,
+                        order.merchantOrderId,receipt.long("amount"),order.channelOrderNo)
+                } else platformCall(route,"refund") {
+                    if (submit) route.platform.refund(cmd,route.channel) else route.platform.queryRefund(cmd,route.channel)
+                }
             }
-            val receipt = db.fetchAll("SELECT amount FROM finance_sandbox_refunds WHERE refund_id=:id",
-                mapOf("id" to row.id)).firstOrNull() ?: return row
-            channel.RefundResult(row.merchantRefundId,"SANDBOX-REFUND-"+row.merchantRefundId,true,
-                order.merchantOrderId,receipt.long("amount"),order.channelOrderNo)
-        } else platformCall(route,"refund") {
-            if (submit) route.platform.refund(cmd,route.channel) else route.platform.queryRefund(cmd,route.channel)
-        } ?: return row
-        if (result.merchantRefundId == row.merchantRefundId) settle(route.channel.code,result)
+        } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+            throw e
+        } catch (e: channel.RefundNotFound) {
+            return recordCheck(row,"NOT_FOUND")
+        } catch (e: Exception) {
+            return recordCheck(row,"ERROR")
+        }
+        if (result == null) return if (submit && route.platform.sandbox) row else recordCheck(row,"UNKNOWN")
+        if (result.merchantRefundId != row.merchantRefundId || !settle(route.channel.code,result))
+            return recordCheck(row,"MISMATCH")
         return PayRefundTable.get(row.id) ?: row
+    }
+
+    private suspend fun audit(id: Long, outcome: String, actor: Long? = null, note: String? = null) {
+        db.execute("""INSERT INTO finance_refund_events(refund_id,outcome,actor,note,occurred_at)
+            VALUES (:id,:outcome,:actor,:note,:ts)""",
+            mapOf("id" to id,"outcome" to outcome,"actor" to actor,"note" to note,"ts" to nowMs()))
+    }
+
+    private suspend fun recordCheck(snapshot: PayRefund, outcome: String): PayRefund = db.transaction {
+        lockOrder(snapshot.orderId)
+        val row = PayRefundTable.get(snapshot.id) ?: return@transaction snapshot
+        if (row.status !in setOf(1,4,6) || row.checkCount != snapshot.checkCount) return@transaction row
+        val now = nowMs()
+        val review = row.status == 1 && (outcome == "MISMATCH" || now - (row.createdAt ?: now) >= 1_800_000)
+        val changed = row.copy(status=if (review) 6 else row.status, lastResult=outcome,
+            checkCount=row.checkCount+1, checkedAt=now)
+        PayRefundTable.update(changed)
+        audit(row.id,outcome)
+        changed
+    }
+
+    suspend fun reviewRefund(id: Long, actor: Long, action: String, note: String, version: Int): PayRefund {
+        fun reject(): Nothing = throw BadRequestException("REFUND_REVIEW_INVALID")
+        val before = PayRefundTable.get(id) ?: reject()
+        if (before.checkCount != version || note.trim().length !in 8..500) reject()
+        val release = action == "RELEASE" && before.status == 6
+        val recover = action == "RECOVER" && before.status == 5
+        if (!release && !recover && !(action == "KEEP" && before.status == 6)) reject()
+        // Never hold database locks while calling the channel. A concurrent success wins.
+        if (release) {
+            val fresh = syncRefund(id) ?: reject()
+            if (fresh.status != 6) return fresh
+        }
+        return db.transaction {
+            val order = lockOrder(before.orderId) ?: reject()
+            val row = PayRefundTable.get(id) ?: reject()
+            if (row.status != before.status || row.checkCount != version + (if (release) 1 else 0)) reject()
+            val wallet = PayWalletLogic(log,db)
+            val now = nowMs()
+            val next = when {
+                release -> {
+                    if (!RefundPolicy.releasable(row,now)) reject()
+                    // Only consecutive channel misses count, excluding operator notes.
+                    val probes = db.fetchAll("""SELECT outcome FROM finance_refund_events
+                        WHERE refund_id=:id AND actor IS NULL ORDER BY id DESC LIMIT 3""",mapOf("id" to id))
+                    if (probes.size != 3 || probes.any { it.string("outcome") != "NOT_FOUND" }) reject()
+                    wallet.refundInTx(order,row,3)
+                    row.copy(status=4,releasedAt=now)
+                }
+                recover -> {
+                    wallet.refundInTx(order,row,2,recover=true)
+                    row.copy(status=2)
+                }
+                else -> row
+            }.copy(reviewer=actor,reviewNote=note.trim(),checkCount=row.checkCount+1)
+            PayRefundTable.update(next)
+            audit(id,action,actor,note.trim())
+            if (recover) updateRefund(order.id)
+            next
+        }
     }
 
     suspend fun handleRefundNotify(channelCode: String, request: PlatformNotifyRequest): Boolean {
@@ -556,19 +628,38 @@ class PayOrderLogic(
             (result.total != null && result.total != order.price) || result.platformRefundId.isBlank() ||
             (row.channelRefundNo != null && row.channelRefundNo != result.platformRefundId)) return@transaction false
         val status = if (result.success) 2 else if (result.closed) 3 else 1
-        if (row.status != 1) return@transaction row.status == status
-        if (status != 1) PayWalletLogic(log,db).refundInTx(order,row,status)
-        PayRefundTable.update(row.copy(status=status,channelRefundNo=result.platformRefundId,
+        if (row.status == 5) return@transaction result.success
+        if (row.status == 4) {
+            val late = if (result.success) 5 else if (result.closed) 3 else 4
+            val outcome = if (late == 5) "LATE_SUCCESS" else if (late == 3) "CLOSED" else "LATE_PENDING"
+            PayRefundTable.update(row.copy(status=late,channelRefundNo=result.platformRefundId,
+                lastResult=outcome,checkCount=row.checkCount+1,checkedAt=nowMs(),
+                successTime=if (result.success) result.completed ?: nowMs() else null))
+            audit(row.id,outcome)
+            return@transaction true
+        }
+        if (row.status !in setOf(1,6)) return@transaction row.status == status
+        if (status == 1) {
+            val now = nowMs()
+            PayRefundTable.update(row.copy(status=if (row.status == 6 || now-(row.createdAt ?: now)>=1_800_000) 6 else 1,
+                lastResult="ACCEPTED",channelRefundNo=result.platformRefundId,checkedAt=now,checkCount=row.checkCount+1))
+            audit(row.id,"ACCEPTED")
+            return@transaction true
+        }
+        val outcome = if (status == 2) "SUCCESS" else "CLOSED"
+        audit(row.id,outcome)
+        PayWalletLogic(log,db).refundInTx(order,row,status)
+        PayRefundTable.update(row.copy(status=status,channelRefundNo=result.platformRefundId,lastResult=outcome,checkedAt=nowMs(),checkCount=row.checkCount+1,
             successTime=if (status == 2) result.completed ?: nowMs() else null))
         if (status == 2) updateRefund(order.id)
         true
     }
 
     suspend fun reconcileRefunds() {
-        for (row in db.fetchAll("SELECT id FROM finance_refunds WHERE status=1 ORDER BY updated_at,id LIMIT 50", emptyMap())) {
-            val id = row.long("id") ?: continue
+        for (row in db.fetchAll("SELECT id FROM finance_refunds WHERE status IN (1,6) OR (status=4 AND released_at>:since AND updated_at<:due) ORDER BY updated_at,id LIMIT 50", mapOf("since" to nowMs()-604800000L,"due" to nowMs()-3600000L))) {
+            val id = row.long("id")
             try {
-                db.execute("UPDATE finance_refunds SET updated_at=:ts WHERE id=:id AND status=1",
+                db.execute("UPDATE finance_refunds SET updated_at=:ts WHERE id=:id AND status IN (1,4,6)",
                     mapOf("id" to id,"ts" to nowMs()))
                 syncRefund(id)
             } catch (e: kotlin.coroutines.cancellation.CancellationException) {

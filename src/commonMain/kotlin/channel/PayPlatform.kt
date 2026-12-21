@@ -184,3 +184,5 @@ interface PayPlatform {
      */
     fun ackBody(accepted: Boolean): String = if (accepted) "success" else "fail"
 }
+
+internal class RefundNotFound : Exception()

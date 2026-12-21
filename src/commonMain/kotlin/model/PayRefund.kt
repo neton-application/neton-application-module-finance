@@ -20,6 +20,12 @@ data class PayRefund(
     val reason: String? = null,
     val status: Int = 1,
     val successTime: Long? = null,
+    val checkCount: Int = 0,
+    val lastResult: String? = null,
+    val checkedAt: Long? = null,
+    val releasedAt: Long? = null,
+    val reviewNote: String? = null,
+    val reviewer: Long? = null,
     @CreatedAt
     val createdAt: Long? = null,
     @UpdatedAt

@@ -203,4 +203,13 @@ class AlipayPayPlatformTest {
         assertNull(gateway(field,payload,"{}").queryRefund(cmd,channel()))
         assertNull(gateway(field,payload.replace("REFUND_SUCCESS","UNKNOWN")).queryRefund(cmd,channel()))
     }
+
+    @Test
+    fun signedTradeMissingIsDistinctFromBadSignature() = runBlocking {
+        val field = "alipay_trade_fastpay_refund_query_response"
+        val cmd = RefundCommand("m-1","RF0001",100,1000)
+        val body = """{"code":"40004","sub_code":"ACQ.TRADE_NOT_EXIST"}"""
+        kotlin.test.assertFailsWith<RefundNotFound> { gateway(field,body).queryRefund(cmd,channel()) }
+        assertNull(gateway(field,body,"{}").queryRefund(cmd,channel()))
+    }
 }

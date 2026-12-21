@@ -46,6 +46,11 @@ class PayRefundController(
     @Permission("pay:refund:sync")
     suspend fun sync(@PathVariable id: Long) = payOrderLogic.syncRefund(id)
 
+    @Post("/review/{id}")
+    @Permission("pay:refund:review")
+    suspend fun review(identity: neton.core.interfaces.Identity, @PathVariable id: Long, @Body body: RefundReview) =
+        payOrderLogic.reviewRefund(id, identity.id.toLong(), body.action, body.note, body.version)
+
     @Post("/create")
     @neton.core.annotations.Permission("pay:refund:create")
     suspend fun create(@Body request: CreateRefundRequest) = payOrderLogic.refund(
@@ -66,3 +71,6 @@ data class CreateRefundRequest(
     val refundAmount: Long,
     val reason: String? = null,
 )
+
+@Serializable
+data class RefundReview(val action: String, val note: String, val version: Int)

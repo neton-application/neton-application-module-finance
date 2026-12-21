@@ -71,4 +71,19 @@ class WechatPayPlatformTest {
         val closed = body.replace("REFUND.SUCCESS","REFUND.CLOSED")
         assertNull(platform.parseRefundNotify(req.copy(body=closed,headers=headers(closed)),cfg))
     }
+
+    @Test
+    fun onlyAuthenticatedRefundMissIsEvidence() = runBlocking {
+        val path = "https://api.mch.weixin.qq.com/v3/refund/domestic/refunds/"
+        val raw = """{"code":"RESOURCE_NOT_EXISTS","message":"missing"}"""
+        val cmd = RefundCommand("wallet:recharge:15","RF0015",1000,1000)
+        client.on(HttpClientMethod.Get,path+"RF0015") {
+            HttpClientResponse(404,HttpHeaders.from(headers(raw)),raw)
+        }
+        assertFailsWith<RefundNotFound> { platform.queryRefund(cmd,cfg) }
+        client.on(HttpClientMethod.Get,path+"RF0016") {
+            HttpClientResponse(404,HttpHeaders.EMPTY,raw)
+        }
+        assertFalse(assertFails { platform.queryRefund(cmd.copy(merchantRefundId="RF0016"),cfg) } is RefundNotFound)
+    }
 }

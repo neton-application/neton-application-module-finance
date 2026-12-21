@@ -541,7 +541,7 @@ class PayWalletLogic(
     }
 
     // Called only under the original order lock. Lock recharge -> wallet before reading availability.
-    internal suspend fun refundInTx(order: model.PayOrder, refund: model.PayRefund, status: Int) {
+    internal suspend fun refundInTx(order: model.PayOrder, refund: model.PayRefund, status: Int, recover: Boolean = false) {
         if (!order.merchantOrderId.startsWith("wallet:recharge:")) return
         val id = order.merchantOrderId.substringAfterLast(':').toLong()
         db.fetchAll("SELECT id FROM finance_wallet_recharges WHERE id=:id FOR UPDATE", mapOf("id" to id))
@@ -559,6 +559,12 @@ class PayWalletLogic(
                 freezeType=WalletFreezeType.RECHARGE_REFUND, amount=r.totalPrice,
                 refType=WalletFreezeRefType.REFUND, refId=ref, reasonCode="refund"))
             PayWalletRechargeTable.update(r.copy(refundStatus=1, refundTotalPrice=r.totalPrice))
+            return
+        }
+        if (recover) {
+            check(status == 2 && r.refundStatus == 0)
+            applyBalanceUpdate(r.walletId, -r.totalPrice, BIZ_TYPE_RECHARGE_REFUND, id, "Late recharge refund")
+            PayWalletRechargeTable.update(r.copy(refundStatus=2, refundTotalPrice=r.totalPrice))
             return
         }
         check(r.refundStatus == 1 && r.refundTotalPrice == r.totalPrice)

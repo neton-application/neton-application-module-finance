@@ -178,6 +178,9 @@ class AlipayPayPlatform(
             "alipay_trade_fastpay_refund_query_response") ?: return null
         fun field(key: String) = data[key]?.jsonPrimitive?.contentOrNull
         val trade = field("trade_no") ?: return null
+        if (field("out_request_no") == command.merchantRefundId &&
+            field("out_trade_no") == command.merchantOrderId && field("refund_status").isNullOrBlank() &&
+            field("refund_amount").isNullOrBlank()) throw RefundNotFound()
         if (field("refund_status") != "REFUND_SUCCESS") return null
         return RefundResult(field("out_request_no") ?: return null, trade, true,
             field("out_trade_no"), centsOf(field("refund_amount")), trade)
@@ -218,6 +221,8 @@ class AlipayPayPlatform(
             HttpClientBody.Text(form, "application/x-www-form-urlencoded;charset=utf-8"),
             decode = { decodeSignedResponse(it, responseField, cfg.alipayPublicKey) },
         ) ?: return null
+        if (method == "alipay.trade.fastpay.refund.query" &&
+            node["sub_code"]?.jsonPrimitive?.contentOrNull == "ACQ.TRADE_NOT_EXIST") throw RefundNotFound()
         // 10000 是支付宝的"接口调用成功"，其余都带 sub_msg 说明原因
         return if (node["code"]?.jsonPrimitive?.contentOrNull != CODE_SUCCESS) null else node
     }

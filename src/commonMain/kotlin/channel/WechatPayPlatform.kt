@@ -67,6 +67,10 @@ class WechatPayPlatform(
                 "Authorization" to auth, "Wechatpay-Serial" to cfg.require("publicKeyId",c))),
             body = payload?.let { HttpClientBody.Text(body, "application/json") },
         ))
+        if (response.statusCode == 404 && method == "GET" && path.startsWith("/v3/refund/domestic/refunds/") &&
+            verify(cfg, response.body) { response.headers[it] } &&
+            json.parseToJsonElement(response.body).jsonObject.str("code") == "RESOURCE_NOT_EXISTS")
+            throw RefundNotFound()
         check(response.statusCode == (if (path.endsWith("/close")) 204 else 200))
         check(verify(cfg, response.body) { response.headers[it] })
         return if (response.statusCode == 204) buildJsonObject {} else json.parseToJsonElement(response.body).jsonObject
