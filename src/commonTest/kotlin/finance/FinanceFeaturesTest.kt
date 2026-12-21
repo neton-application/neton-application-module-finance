@@ -1,5 +1,6 @@
 package finance
 
+import controller.app.finance.capabilities
 import kotlin.test.*
 import model.Menu
 
@@ -43,5 +44,28 @@ class FinanceFeaturesTest {
         assertFalse(off.allows(Menu(name = "财务", type = 1, path = "/pay")))
         assertTrue(off.allows(Menu(name = "other", type = 3, permission = "system:role:query")))
         assertFailsWith<IllegalStateException> { config("billing" to "no") }
+    }
+
+    @Test fun clientCapabilities() {
+        val disabled = controller.app.finance.FinanceCapabilities(false, false, false, false, false)
+        assertEquals(disabled, config("enabled" to false).capabilities())
+        assertEquals(disabled, config("wallet" to false).capabilities())
+        val on = config("billing" to false).capabilities()
+        assertEquals(controller.app.finance.FinanceCapabilities(true, true, true, true, true), on)
+        assertEquals(on.copy(recharge = false), config("payment" to false).capabilities())
+        assertEquals(on.copy(recharge = false), config("recharge" to false).capabilities())
+        assertEquals(on.copy(withdrawal = false), config("withdrawal" to false).capabilities())
+        assertEquals(on.copy(redPacket = false), config("red_packet" to false).capabilities())
+        assertEquals(on.copy(transfer = false), config("transfer" to false).capabilities())
+    }
+
+    @Test fun rechargeQuoteMatchesActivePlan() {
+        val plan = model.PayWalletRechargePackage(1, "plan", 900, 100)
+        assertTrue(logic.validRechargeQuote(1, 900, 100, 1000, plan))
+        assertFalse(logic.validRechargeQuote(1, 900, 100, 1000, plan.copy(status = 0)))
+        assertFalse(logic.validRechargeQuote(1, 900, 100, 1000, null))
+        assertFalse(logic.validRechargeQuote(1, 800, 200, 1000, plan))
+        assertFalse(logic.validRechargeQuote(null, 900, 100, 1000, null))
+        assertTrue(logic.validRechargeQuote(null, 900, 0, 900, null))
     }
 }

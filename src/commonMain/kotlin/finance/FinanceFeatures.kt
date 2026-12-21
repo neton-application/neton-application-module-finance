@@ -6,7 +6,7 @@ import model.Menu
 import neton.core.component.NetonContext
 import neton.core.config.ConfigLoader
 
-enum class Feature { PAYMENT, WALLET, BILLING, WITHDRAWAL, RECHARGE }
+enum class Feature { PAYMENT, WALLET, BILLING, WITHDRAWAL, RECHARGE, RED_PACKET, TRANSFER }
 
 data class FinanceFeatures(
     val payment: Boolean,
@@ -14,13 +14,18 @@ data class FinanceFeatures(
     val billing: Boolean,
     val withdrawal: Boolean,
     val jobs: Boolean,
+    val recharge: Boolean,
+    val redPacket: Boolean,
+    val transfer: Boolean,
 ) {
     fun enabled(feature: Feature) = when (feature) {
         Feature.PAYMENT -> payment
         Feature.WALLET -> wallet
         Feature.BILLING -> billing
         Feature.WITHDRAWAL -> withdrawal
-        Feature.RECHARGE -> payment && wallet
+        Feature.RECHARGE -> recharge
+        Feature.RED_PACKET -> redPacket
+        Feature.TRANSFER -> transfer
     }
 
     fun allows(menu: Menu): Boolean {
@@ -50,7 +55,9 @@ data class FinanceFeatures(
             val payment = flag("payment") && enabled
             val wallet = flag("wallet") && enabled
             return FinanceFeatures(payment, wallet, flag("billing") && enabled,
-                flag("withdrawal") && wallet, flag("jobs") && payment)
+                flag("withdrawal") && wallet, flag("jobs") && payment,
+                flag("recharge") && wallet && payment,
+                flag("red_packet") && wallet, flag("transfer") && wallet)
         }
     }
 }

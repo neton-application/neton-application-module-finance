@@ -14,6 +14,7 @@ import table.PaySensitiveAuditLogTable
 import table.PayWalletTable
 import table.PayWalletTransactionTable
 import table.PayWalletRechargeTable
+import table.PayWalletRechargePackageTable
 import neton.database.dsl.*
 import neton.database.api.DbContext
 import neton.database.dbContext
@@ -448,7 +449,10 @@ class PayWalletLogic(
         bonusPrice: Long = 0,
         packageId: Long? = null
     ): Long {
-        requireParam(payPrice <= totalPrice, PaymentErrorCodes.AMOUNT_INVALID, "payPrice")
+        // Client prices are a quote. Only the active server package can grant bonus funds.
+        val plan = packageId?.let { PayWalletRechargePackageTable.get(it) }
+        requireParam(validRechargeQuote(packageId, payPrice, bonusPrice, totalPrice, plan),
+            PaymentErrorCodes.AMOUNT_INVALID, "payPrice")
         // 充值是资金入口：无钱包用户懒创建（与红包领取/转账入账同语义），不能 500 挡住首充。
         val wallet = getWalletByUserId(userId) ?: db.transaction { getOrCreateWalletInTx(userId) }
         val recharge = PayWalletRecharge(
@@ -666,4 +670,12 @@ class PayWalletLogic(
             withdrawPaidCount = dc, withdrawPaidAmount = da,
         )
     }
+}
+
+internal fun validRechargeQuote(
+    id: Long?, pay: Long, bonus: Long, total: Long, plan: model.PayWalletRechargePackage?,
+): Boolean {
+    if (pay <= 0 || bonus < 0 || pay > Long.MAX_VALUE - bonus || total != pay + bonus) return false
+    if (id == null) return bonus == 0L
+    return plan != null && plan.id == id && plan.status == 1 && plan.payPrice == pay && plan.bonusPrice == bonus
 }
