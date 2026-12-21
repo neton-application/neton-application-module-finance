@@ -96,6 +96,8 @@ object PaymentErrorCodes {
     const val PAY_CHANNEL_SECRET_REQUIRED = "PAY_CHANNEL_SECRET_REQUIRED"
     /** 支付通道不存在、停用或平台未注册。 */
     const val PAY_CHANNEL_UNAVAILABLE = "PAY_CHANNEL_UNAVAILABLE"
+    const val WALLET_RECHARGE_ORDER_MISMATCH = "WALLET_RECHARGE_ORDER_MISMATCH"
+    const val PAY_ORDER_RESERVED = "PAY_ORDER_RESERVED"
     const val PAY_ORDER_NOT_FOUND = "PAY_ORDER_NOT_FOUND"
     /** 订单未支付成功，不能退款。 */
     const val PAY_ORDER_NOT_PAID = "PAY_ORDER_NOT_PAID"

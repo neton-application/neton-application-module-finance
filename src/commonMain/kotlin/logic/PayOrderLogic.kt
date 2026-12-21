@@ -24,6 +24,7 @@ import event.PayOrderPaidEvent
 import event.PayOrderRefundedEvent
 import neton.core.event.DomainEventBus
 import table.PayOrderTable
+import table.PayWalletRechargeTable
 import controller.admin.order.dto.PayOrderDetailVO
 import neton.core.http.BadRequestException
 import neton.core.http.NotFoundException
@@ -127,13 +128,49 @@ class PayOrderLogic(
 
     /** 下单：落 WAITING 订单 → 调渠道 client 拿支付地址，回写渠道单号。 */
     suspend fun submit(order: PayOrder): PrepayVO {
+        if (order.merchantOrderId.startsWith(WalletRechargePaidListener.PREFIX)) {
+            throw BadRequestException(PaymentErrorCodes.PAY_ORDER_RESERVED)
+        }
         val route = resolveRoute(order.channelCode)
             ?: throw BadRequestException(PaymentErrorCodes.PAY_CHANNEL_UNAVAILABLE)
-        val inserted = PayOrderTable.insert(order.copy(status = STATUS_WAITING))
+        return prepay(PayOrderTable.insert(order.copy(status = STATUS_WAITING)), route)
+    }
+
+    /** Reserve one order before calling the gateway. A sandbox checkout can be reopened safely. */
+    internal suspend fun submitRecharge(id: Long, walletId: Long, channel: String): PrepayVO {
+        finance.FinanceAccess.check(finance.Feature.RECHARGE)
+        val route = resolveRoute(channel) ?: throw BadRequestException(PaymentErrorCodes.PAY_CHANNEL_UNAVAILABLE)
+        val merchant = WalletRechargePaidListener.merchantOrderId(id)
+        val order = db.transaction {
+            db.fetchAll("SELECT id FROM finance_wallet_recharges WHERE id=:id FOR UPDATE", mapOf("id" to id))
+            val recharge = PayWalletRechargeTable.get(id)?.takeIf { it.walletId == walletId }
+                ?: walletNotFound(PaymentErrorCodes.WALLET_RECHARGE_NOT_FOUND)
+            if (recharge.payStatus != 0) walletConflict(PaymentErrorCodes.WALLET_RECHARGE_ALREADY_PAID)
+            val existing = PayOrderTable.oneWhere { PayOrder::merchantOrderId eq merchant }
+            if (existing != null) {
+                if (!route.platform.sandbox || existing.channelCode != channel || existing.status != STATUS_WAITING ||
+                    existing.price != recharge.payPrice || existing.id != recharge.payOrderId) {
+                    walletConflict(PaymentErrorCodes.WALLET_RECHARGE_ORDER_MISMATCH)
+                }
+                return@transaction existing
+            }
+            if (recharge.payOrderId != null) walletConflict(PaymentErrorCodes.WALLET_RECHARGE_ORDER_MISMATCH)
+            val created = PayOrderTable.insert(PayOrder(merchantOrderId = merchant, subject = "钱包充值",
+                price = recharge.payPrice, channelCode = channel, status = STATUS_WAITING))
+            PayWalletRechargeTable.update(recharge.copy(payOrderId = created.id, payChannelCode = channel))
+            created
+        }
+        return prepay(order, route)
+    }
+
+    private suspend fun prepay(inserted: PayOrder, route: Route): PrepayVO {
         val prepay: PrepayResult = platformCall(route, "prepay") { route.platform.prepay(inserted, route.channel) }
-        PayOrderTable.update(inserted.copy(channelOrderNo = prepay.platformOrderNo))
-        log.info("pay.order.submit", mapOf("id" to inserted.id, "merchantOrderId" to order.merchantOrderId,
-            "channel" to (order.channelCode ?: "")))
+        // A fast callback may already have marked the order paid.
+        PayOrderTable.query {
+            where { and(PayOrder::id eq inserted.id, PayOrder::status eq STATUS_WAITING) }
+        }.update { set(PayOrder::channelOrderNo, prepay.platformOrderNo) }
+        log.info("pay.order.submit", mapOf("id" to inserted.id, "merchantOrderId" to inserted.merchantOrderId,
+            "channel" to (inserted.channelCode ?: "")))
         return PrepayVO(inserted.id, prepay.displayMode, prepay.payload, prepay.platformOrderNo)
     }
 

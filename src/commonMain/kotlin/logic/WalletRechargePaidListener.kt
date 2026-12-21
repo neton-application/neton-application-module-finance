@@ -32,7 +32,7 @@ class WalletRechargePaidListener(
     override suspend fun onEvent(event: PayOrderPaidEvent) {
         // 只认自己的业务前缀，其它订单（内容购买 / VIP）交给各自的监听者
         val rechargeId = parse(event.order.merchantOrderId) ?: return
-        wallets.markRechargePaid(rechargeId, event.order.channelCode ?: "")
+        wallets.markRechargePaid(rechargeId, event.order.channelCode ?: "", event.order)
     }
 
     companion object {

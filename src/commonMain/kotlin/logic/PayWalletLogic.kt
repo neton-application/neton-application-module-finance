@@ -494,10 +494,19 @@ class PayWalletLogic(
         return PayWalletRechargeTable.get(id)
     }
 
-    suspend fun markRechargePaid(id: Long, payChannelCode: String) {
+    suspend fun markRechargePaid(id: Long, payChannelCode: String, paidOrder: model.PayOrder? = null) {
         db.transaction {
             val recharge = PayWalletRechargeTable.get(id)
                 ?: walletNotFound(PaymentErrorCodes.WALLET_RECHARGE_NOT_FOUND)
+            if (paidOrder != null && (paidOrder.price != recharge.payPrice ||
+                    paidOrder.merchantOrderId != WalletRechargePaidListener.merchantOrderId(id) ||
+                    (recharge.payOrderId != null && paidOrder.id != recharge.payOrderId) ||
+                    (recharge.payChannelCode != null && payChannelCode != recharge.payChannelCode))) {
+                walletConflict(PaymentErrorCodes.WALLET_RECHARGE_ORDER_MISMATCH)
+            }
+            if (paidOrder == null && recharge.payOrderId != null) {
+                walletConflict(PaymentErrorCodes.WALLET_RECHARGE_ORDER_MISMATCH)
+            }
             if (recharge.payStatus == PayWalletRechargeStateMachine.PAY_STATUS_PAID) {
                 return@transaction
             }
@@ -515,6 +524,7 @@ class PayWalletLogic(
             }.update {
                 set(PayWalletRecharge::payStatus, PayWalletRechargeStateMachine.PAY_STATUS_PAID)
                 set(PayWalletRecharge::payChannelCode, payChannelCode)
+                if (paidOrder != null) set(PayWalletRecharge::payOrderId, paidOrder.id)
             }
             if (updated == 0L) {
                 walletConflict(PaymentErrorCodes.WALLET_RECHARGE_CONCURRENT_MODIFIED)

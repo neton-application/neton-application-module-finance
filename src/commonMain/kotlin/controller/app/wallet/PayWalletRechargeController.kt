@@ -4,8 +4,6 @@ import controller.app.wallet.dto.CreateWalletRechargeRequest
 import logic.PayOrderLogic
 import logic.PayWalletLogic
 import logic.PaymentErrorCodes
-import logic.WalletRechargePaidListener
-import model.PayOrder
 import neton.core.annotations.Body
 import neton.core.annotations.Controller
 import neton.core.annotations.Get
@@ -58,14 +56,7 @@ class PayWalletRechargeController(
         }
         if (recharge.payStatus != 0) throw neton.core.http.BadRequestException(PaymentErrorCodes.WALLET_RECHARGE_ALREADY_PAID)
 
-        return payOrderLogic.submit(
-            PayOrder(
-                merchantOrderId = WalletRechargePaidListener.merchantOrderId(rechargeId),
-                subject = "钱包充值",
-                price = recharge.payPrice,
-                channelCode = channelCode,
-            )
-        )
+        return payOrderLogic.submitRecharge(rechargeId, wallet.id, channelCode)
     }
 
     @Get("/page")
