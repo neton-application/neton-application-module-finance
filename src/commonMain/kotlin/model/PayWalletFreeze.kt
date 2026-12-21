@@ -6,10 +6,10 @@ import neton.database.annotations.Table
 
 /**
  * 一条冻结记录（spec WALLET_FREEZE_SPEC §3）。**冻结的真源**；
- * `pay_wallets.freeze_price` 只是由本表算出来的缓存。
+ * `finance_wallets.freeze_price` 只是由本表算出来的缓存。
  */
 @Serializable
-@Table("pay_wallet_freezes")
+@Table("finance_wallet_freezes")
 data class PayWalletFreeze(
     @Id
     val id: Long = 0,

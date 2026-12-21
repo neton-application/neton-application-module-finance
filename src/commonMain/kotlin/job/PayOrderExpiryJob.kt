@@ -26,7 +26,7 @@ class PayOrderExpiryJob(
 ) : JobExecutor {
 
     override suspend fun run(context: JobContext) {
-        // PayOrderLogic 由 PaymentRuntimeBootstrap 手动 bind（要注入渠道 registry 与事件总线），
+        // PayOrderLogic 由 FinanceRuntimeBootstrap 手动 bind（要注入渠道 registry 与事件总线），
         // 所以从 ctx 取而不是构造参数直接注入。
         val orders = ctx.getOrNull(PayOrderLogic::class) ?: run {
             log.warn("pay.order.expiry.skipped reason=PayOrderLogic_not_bound")

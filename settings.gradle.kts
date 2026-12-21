@@ -6,7 +6,7 @@ pluginManagement {
     }
 }
 
-rootProject.name = "module-payment"
+rootProject.name = "module-finance"
 
 // 框架
 includeBuild(file("../neton").canonicalFile)

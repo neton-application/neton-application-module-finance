@@ -8,9 +8,9 @@ package logic
  * - **金额型**（提现冻结、单笔风控冻结）：金额确定、不随余额变化、可单独释放。
  * - **状态型**（司法冻结）：金额随余额浮动，「有资金转入就直接冻结」。
  *
- * 把两者塞进 `pay_wallets.freeze_price` 这一个标量，冻结就不可归因——
+ * 把两者塞进 `finance_wallets.freeze_price` 这一个标量，冻结就不可归因——
  * 「减 500」无法表达「减的是哪一笔」，驳回一笔提现会把司法冻结的钱一起放出来，
- * 只要数字对得上。真源是 `pay_wallet_freezes` 表，`freeze_price` 只是这里算出来的缓存。
+ * 只要数字对得上。真源是 `finance_wallet_freezes` 表，`freeze_price` 只是这里算出来的缓存。
  */
 object WalletFreezeModel {
 

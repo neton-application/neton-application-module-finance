@@ -30,7 +30,7 @@ class PayWalletLogic(
         const val BIZ_TYPE_RECHARGE = 1
         const val BIZ_TYPE_RECHARGE_REFUND = 2
         const val BIZ_TYPE_ADMIN_ADJUST = 200
-        // 提现资金动作（P4-B0）。这些 biz_type 在 pay_wallet_transactions 上有
+        // 提现资金动作（P4-B0）。这些 biz_type 在 finance_wallet_transactions 上有
         // (biz_type, biz_id) 部分唯一索引保证幂等（V003）；biz_id = 提现单 id。
         const val BIZ_TYPE_WITHDRAW_FREEZE = 300
         const val BIZ_TYPE_WITHDRAW_UNFREEZE = 301
@@ -622,7 +622,7 @@ class PayWalletLogic(
                 "COALESCE(SUM(freeze_price),0)::bigint AS frz, " +
                 "COALESCE(SUM(total_recharge),0)::bigint AS rec, " +
                 "COALESCE(SUM(total_expense),0)::bigint AS exp " +
-                "FROM pay_wallets"
+                "FROM finance_wallets"
         ).firstOrNull()
         val walletCount = w?.long("c") ?: 0L
         val totalBalance = w?.long("bal") ?: 0L
@@ -633,7 +633,7 @@ class PayWalletLogic(
         // 提现按状态聚合（pending=0 / approved=1 / paid=3）
         val rows = db.fetchAll(
             "SELECT status, COUNT(*) AS c, COALESCE(SUM(amount),0)::bigint AS amt " +
-                "FROM wallet_withdraw_orders GROUP BY status"
+                "FROM finance_wallet_withdraw_orders GROUP BY status"
         )
         var pc = 0L; var pa = 0L; var ac = 0L; var aa = 0L; var dc = 0L; var da = 0L
         var hc = 0L; var ha = 0L

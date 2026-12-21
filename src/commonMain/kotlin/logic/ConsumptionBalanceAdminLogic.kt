@@ -45,7 +45,7 @@ class ConsumptionBalanceAdminLogic(
     private val balances: ConsumptionBalanceLogic,
 ) {
     suspend fun page(page: Int, size: Int, userId: String?, username: String?): PageResponse<ConsumptionBalanceUserVO> {
-        if (!init.PaymentModule.consumptionAdminEnabled) walletForbidden(PaymentErrorCodes.CONSUMPTION_DISABLED)
+        if (!init.FinanceModule.consumptionAdminEnabled) walletForbidden(PaymentErrorCodes.CONSUMPTION_DISABLED)
         val uid = userId?.trim()?.takeIf { it.isNotEmpty() }
         val id = uid?.toLongOrNull()
         if (uid != null && (id == null || id <= 0)) return PageResponse(emptyList(), 0, page, size, 0)
@@ -59,7 +59,7 @@ class ConsumptionBalanceAdminLogic(
     }
 
     suspend fun transactionPage(userId: String, page: Int, size: Int): PageResponse<ConsumptionBalanceTransactionVO> {
-        if (!init.PaymentModule.consumptionAdminEnabled) walletForbidden(PaymentErrorCodes.CONSUMPTION_DISABLED)
+        if (!init.FinanceModule.consumptionAdminEnabled) walletForbidden(PaymentErrorCodes.CONSUMPTION_DISABLED)
         val result = balances.transactionPage(requireUser(userId), page, size)
         return PageResponse(result.list.map {
             ConsumptionBalanceTransactionVO(it.id.toString(), it.type, it.amount.toString(), it.balanceAfter.toString(),
@@ -68,7 +68,7 @@ class ConsumptionBalanceAdminLogic(
     }
 
     suspend fun move(operatorId: Long, move: ConsumptionBalanceMove, request: ConsumptionBalanceMoveRequest) {
-        if (!init.PaymentModule.consumptionAdminEnabled) walletForbidden(PaymentErrorCodes.CONSUMPTION_DISABLED)
+        if (!init.FinanceModule.consumptionAdminEnabled) walletForbidden(PaymentErrorCodes.CONSUMPTION_DISABLED)
         val amount = request.amount.toLongOrNull()?.takeIf { it > 0 }
             ?: walletBadRequest(PaymentErrorCodes.AMOUNT_INVALID, "amount")
         val ref = request.ref.trim()

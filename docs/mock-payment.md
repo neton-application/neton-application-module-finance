@@ -47,7 +47,7 @@ curl -X POST "http://127.0.0.1:8180/app/content/purchase/create?itemId=1&channel
 ## 验证解锁
 
 ```sql
-select id, merchant_order_id, status from pay_orders order by id desc limit 5;  -- status: 0待支付 1已支付 2已退款 3已关闭
+select id, merchant_order_id, status from finance_orders order by id desc limit 5;  -- status: 0待支付 1已支付 2已退款 3已关闭
 select * from content_purchase order by id desc limit 5;                        -- 单条内容购买
 select * from content_member_vip order by id desc limit 5;                      -- VIP 开通
 ```

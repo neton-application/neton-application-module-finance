@@ -13,7 +13,7 @@ class ConsumptionBalanceLogic(private val db: DbContext) {
     suspend fun account(userId: Long): ConsumptionAccount {
         ConsumptionAccountTable.oneWhere { ConsumptionAccount::userId eq userId }?.let { return it }
         db.execute(
-            "INSERT INTO pay_consumption_accounts (user_id) VALUES (:uid) ON CONFLICT (user_id) DO NOTHING",
+            "INSERT INTO finance_consumption_accounts (user_id) VALUES (:uid) ON CONFLICT (user_id) DO NOTHING",
             mapOf("uid" to userId),
         )
         return checkNotNull(ConsumptionAccountTable.oneWhere { ConsumptionAccount::userId eq userId })
@@ -42,20 +42,20 @@ class ConsumptionBalanceLogic(private val db: DbContext) {
         require(amount >= 0)
         account(userId)
         return db.execute(
-            "UPDATE pay_consumption_accounts SET reserved_balance = reserved_balance + :amount, version = version + 1 " +
+            "UPDATE finance_consumption_accounts SET reserved_balance = reserved_balance + :amount, version = version + 1 " +
                 "WHERE user_id = :uid AND CAST(balance AS numeric) - reserved_balance >= :amount",
             mapOf("uid" to userId, "amount" to amount),
         ) == 1L
     }
 
     suspend fun lockInTx(userId: Long) {
-        db.execute("SELECT id FROM pay_consumption_accounts WHERE user_id = :uid FOR UPDATE", mapOf("uid" to userId))
+        db.execute("SELECT id FROM finance_consumption_accounts WHERE user_id = :uid FOR UPDATE", mapOf("uid" to userId))
     }
 
     suspend fun releaseInTx(userId: Long, amount: Long) {
         require(amount >= 0)
         db.execute(
-            "UPDATE pay_consumption_accounts SET reserved_balance = GREATEST(reserved_balance - :amount, 0) WHERE user_id = :uid",
+            "UPDATE finance_consumption_accounts SET reserved_balance = GREATEST(reserved_balance - :amount, 0) WHERE user_id = :uid",
             mapOf("uid" to userId, "amount" to amount),
         )
     }
@@ -76,7 +76,7 @@ class ConsumptionBalanceLogic(private val db: DbContext) {
         lockInTx(userId)
         if (ref != null) {
             val inserted = db.execute(
-                "INSERT INTO pay_consumption_transactions " +
+                "INSERT INTO finance_consumption_transactions " +
                     "(user_id, type, amount, balance_after, ref, created_at, operator_id, remark) " +
                     "VALUES (:uid, :type, :amount, 0, :ref, :ts, :operator, :remark) " +
                     "ON CONFLICT (ref) WHERE ref IS NOT NULL DO NOTHING",
@@ -99,14 +99,14 @@ class ConsumptionBalanceLogic(private val db: DbContext) {
             requireParam(((current xor next) and (delta xor next)) >= 0, PaymentErrorCodes.AMOUNT_INVALID, "amount")
         }
         check(db.execute(
-            "UPDATE pay_consumption_accounts SET balance = balance + :amount, version = version + 1 WHERE id = :id",
+            "UPDATE finance_consumption_accounts SET balance = balance + :amount, version = version + 1 WHERE id = :id",
             mapOf("amount" to delta, "id" to account.id),
         ) == 1L)
         val balance = account(userId).balance
         if (ref == null) {
             ConsumptionTransactionTable.insert(ConsumptionTransaction(userId = userId, type = type, amount = delta, balanceAfter = balance))
         } else {
-            db.execute("UPDATE pay_consumption_transactions SET balance_after = :balance WHERE ref = :ref",
+            db.execute("UPDATE finance_consumption_transactions SET balance_after = :balance WHERE ref = :ref",
                 mapOf("balance" to balance, "ref" to ref))
         }
         return balance

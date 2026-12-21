@@ -50,7 +50,7 @@ class RedPacketLogic(
         // 并发领取乐观锁 CAS 冲突内部重试上限（超过才把 409 抛给用户）。
         const val MAX_CLAIM_RETRY = 5
 
-        // RP-7-A 通知事件类型（写 pay_money_message_notification_outbox）。
+        // RP-7-A 通知事件类型（写 finance_money_message_notification_outbox）。
         const val EVENT_RED_PACKET_RECEIVED = "RED_PACKET_RECEIVED"
         const val EVENT_RED_PACKET_EMPTY = "RED_PACKET_EMPTY"
         const val EVENT_RED_PACKET_EXPIRED = "RED_PACKET_EXPIRED"
@@ -110,7 +110,7 @@ class RedPacketLogic(
     ) {
         val ts = now()
         db.execute(
-            "INSERT INTO pay_money_message_notification_outbox " +
+            "INSERT INTO finance_money_message_notification_outbox " +
                 "(event_type, channel_id, scene, red_packet_id, related_user_id, target_user_id, payload_json, ref_type, ref_id, status, retry_count, next_retry_at, created_at, updated_at) " +
                 "VALUES (:event_type, :channel_id, :scene, :red_packet_id, :sender, 0, :payload, :ref_type, :ref_id, 0, 0, 0, :ts, :ts) " +
                 "ON CONFLICT (event_type, ref_type, ref_id) WHERE ref_id IS NOT NULL DO NOTHING",

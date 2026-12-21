@@ -17,7 +17,7 @@ import kotlin.io.encoding.ExperimentalEncodingApi
 // MANIFEST-P3: 手写 runtime bootstrap。PayXxxLogic 中 @Logic 的由生成的
 // PaymentLogicInitializer 装配; moduleId/dependsOn/migrations/路由 由 KSP manifest。
 // 这里负责需要额外依赖注入的 logic：银行卡加密、支付订单（渠道 registry + 可选 paidPort）。
-object PaymentRuntimeBootstrap {
+object FinanceRuntimeBootstrap {
     @OptIn(ExperimentalEncodingApi::class)
     fun initialize(ctx: NetonContext) {
         // 支付订单：渠道 registry（默认全 mock）+ 可选事件总线（装配层收集各模块监听者后 bind）。
@@ -79,8 +79,8 @@ object PaymentRuntimeBootstrap {
  */
 internal fun paymentPlatformRegistry(ctx: NetonContext): PayPlatformRegistry {
     val guarded = ctx.getOrNull(neton.http.client.GuardedHttpClientProvider::class) ?: error(
-        "module-payment needs a GuardedHttpClientProvider bound in NetonContext (module-system binds it from " +
-            "application.conf [egress]; it must initialize before module-payment).",
+        "module-finance needs a GuardedHttpClientProvider bound in NetonContext (module-system binds it from " +
+            "application.conf [egress]; it must initialize before module-finance).",
     )
     val platformHttp = guarded.create { connectMillis = 5_000; requestMillis = 15_000; socketMillis = 15_000 }
     ctx.lifecycle.register(PLATFORM_HTTP_LIFECYCLE, object : neton.core.component.NetonLifecycle {

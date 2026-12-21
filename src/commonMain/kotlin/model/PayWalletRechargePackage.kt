@@ -7,7 +7,7 @@ import neton.database.annotations.CreatedAt
 import neton.database.annotations.UpdatedAt
 
 @Serializable
-@Table("pay_wallet_recharge_packages")
+@Table("finance_wallet_recharge_packages")
 data class PayWalletRechargePackage(
     @Id
     val id: Long = 0,

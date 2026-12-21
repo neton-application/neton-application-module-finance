@@ -35,7 +35,7 @@ object PaymentSettingKeys {
         description = "仅测试环境开启：开启后可通过模拟收银台直接把订单置为已支付，不产生真实扣款，也不校验渠道签名。生产环境必须关闭。",
     )
 
-    /** 交给 `init.PaymentRuntimeBootstrap` 登记进 `SettingDefinitionRegistry`。 */
+    /** 交给 `init.FinanceRuntimeBootstrap` 登记进 `SettingDefinitionRegistry`。 */
     val definitions: List<SettingDefinition<*>> = listOf(
         MOCK_PAY_ENABLED,
     )

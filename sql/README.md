@@ -1,4 +1,4 @@
-# payment SQL Baseline
+# Finance SQL baseline
 
 Release: 1.0.0-beta. PostgreSQL only.
 
@@ -46,3 +46,34 @@ and pageSize (maximum 100). User and wallet filters must match the same wallet.
 For the data test, load `tests/wallet_records.sql` with psql in a separate empty
 PostgreSQL database. Set WALLET_DB_URI to that database and WALLET_RECORDS_SMOKE=1
 when running the native walletRecordsSmoke test.
+
+## Finance cutover
+
+The runtime module ID is `finance`. Keep `payment` as the migration key for
+all versions, including V006. V001 through V005 and baseline.json are immutable.
+Stop old clients before migration. V006 renames all 19 tables in place without
+aliases, preserving data, object IDs and sequence ownership. The old executable
+cannot run on the new schema. Verify the migration and row counts before starting
+the new release. Restore the original schema and history before a downgrade.
+
+| Before V006 | From V006 |
+| --- | --- |
+| `pay_consumption_accounts` | `finance_consumption_accounts` |
+| `pay_consumption_transactions` | `finance_consumption_transactions` |
+| `pay_channels` | `finance_channels` |
+| `pay_money_message_notification_outbox` | `finance_money_message_notification_outbox` |
+| `pay_money_transfer_orders` | `finance_money_transfer_orders` |
+| `pay_orders` | `finance_orders` |
+| `pay_red_packet_claims` | `finance_red_packet_claims` |
+| `pay_red_packet_orders` | `finance_red_packet_orders` |
+| `pay_refunds` | `finance_refunds` |
+| `pay_sensitive_audit_logs` | `finance_sensitive_audit_logs` |
+| `pay_transfers` | `finance_transfers` |
+| `pay_wallet_freezes` | `finance_wallet_freezes` |
+| `pay_wallet_recharge_packages` | `finance_wallet_recharge_packages` |
+| `pay_wallet_recharges` | `finance_wallet_recharges` |
+| `pay_wallet_transactions` | `finance_wallet_transactions` |
+| `pay_wallets` | `finance_wallets` |
+| `user_bank_cards` | `finance_user_bank_cards` |
+| `wallet_withdraw_audit_logs` | `finance_wallet_withdraw_audit_logs` |
+| `wallet_withdraw_orders` | `finance_wallet_withdraw_orders` |

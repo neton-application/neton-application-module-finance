@@ -36,7 +36,7 @@ import neton.logging.Logger
  * 发布 [PayOrderPaidEvent]，由订阅的业务方模块自行解锁（没有订阅者 = 纯网关行为）。
  *
  * 非 @Logic —— 需要注入 [PayChannelRegistry] 与 [DomainEventBus]，
- * 由 PaymentRuntimeBootstrap 手动装配（KSP @Logic 只支持单 logger）。
+ * 由 FinanceRuntimeBootstrap 手动装配（KSP @Logic 只支持单 logger）。
  */
 class PayOrderLogic(
     private val log: Logger,
@@ -224,7 +224,7 @@ class PayOrderLogic(
 
     private suspend fun lockOrder(id: Long): PayOrder? {
         check(db.inTransaction())
-        if (db.fetchAll("SELECT id FROM pay_orders WHERE id=:id FOR UPDATE", mapOf("id" to id)).isEmpty()) return null
+        if (db.fetchAll("SELECT id FROM finance_orders WHERE id=:id FOR UPDATE", mapOf("id" to id)).isEmpty()) return null
         return PayOrderTable.get(id)
     }
 
@@ -386,7 +386,7 @@ class PayOrderLogic(
     }
 
     /**
-     * 发起退款：调平台退款接口，登记 pay_refunds，成功则推进订单为已退款。
+     * 发起退款：调平台退款接口，登记 finance_refunds，成功则推进订单为已退款。
      *
      * 幂等锚点是 [merchantRefundId]：同一个号重复提交，平台应认作同一笔，
      * 我们这边也先查库直接返回，避免重复扣商户余额。

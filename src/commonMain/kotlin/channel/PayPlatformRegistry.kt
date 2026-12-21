@@ -30,7 +30,7 @@ class PayPlatformRegistry(platforms: List<PayPlatform>) {
          *
          * [http] 必须是**受控出站客户端**（neton-http `GuardedHttpClientProvider` 建的）：各平台的网关地址
          * （支付宝 serverUrl、四方 apiUrl）来自后台渠道配置，普通客户端会让一条渠道配置把请求打进内网。
-         * [init.PaymentRuntimeBootstrap] 就是这样建的；装配层只经 [PayCallbackHooks] 给回调地址。
+         * [init.FinanceRuntimeBootstrap] 就是这样建的；装配层只经 [PayCallbackHooks] 给回调地址。
          *
          * 两者可以同时登记 —— 究竟哪一类可用由 payment.mock.enabled 的互斥决定，
          * 而不是靠这里少注册一个。注册表只由 payment 自己建（宿主 bind 不到）：平台客户端必须是受控的。

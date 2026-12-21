@@ -35,7 +35,7 @@ class PayOrderReconcileJob(
 ) : JobExecutor {
 
     override suspend fun run(context: JobContext) {
-        // PayOrderLogic 由 PaymentRuntimeBootstrap 手动 bind（需注入渠道注册表与事件总线）
+        // PayOrderLogic 由 FinanceRuntimeBootstrap 手动 bind（需注入渠道注册表与事件总线）
         val orders = ctx.getOrNull(PayOrderLogic::class) ?: return
         val recovered = orders.reconcileWaiting(Clock.System.now().toEpochMilliseconds())
         if (recovered > 0) log.info("pay.order.reconcile recovered=$recovered")

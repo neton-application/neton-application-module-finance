@@ -63,4 +63,21 @@ BEGIN
         m.permission IN ('pay:wallet-transaction:query','pay:wallet-recharge:query')) <> 2
     THEN RAISE EXCEPTION 'Invalid wallet record menus or grants'; END IF;
 END $$;
+-- Verify the cutover preserves a real row, the wallet object and existing grants.
+INSERT INTO pay_wallets(user_id, balance) VALUES (911,123);
+CREATE TEMP TABLE before_finance AS SELECT 'pay_wallets'::regclass::oid AS wallet_oid;
+CREATE TEMP TABLE saved_grants AS SELECT role_id,menu_id FROM system_role_menus;
+\ir ../sql/postgresql/V006__finance_tables.sql
+DO $$
+BEGIN
+    IF (SELECT count(*) FROM pg_tables WHERE schemaname='public' AND tablename ~ '^finance_') <> 19
+       OR EXISTS (SELECT FROM pg_class WHERE relnamespace='public'::regnamespace AND relkind IN ('r','v','m','p')
+                  AND relname ~ '^(pay_|wallet_withdraw_|user_bank_cards$)')
+       OR (SELECT wallet_oid FROM before_finance) <> 'finance_wallets'::regclass::oid
+       OR NOT EXISTS (SELECT FROM finance_wallets WHERE user_id=911 AND balance=123)
+       OR NOT EXISTS (SELECT FROM system_menus WHERE parent_id=0 AND path='/pay' AND name='财务中心')
+       OR EXISTS (SELECT * FROM saved_grants EXCEPT SELECT role_id,menu_id FROM system_role_menus)
+       OR EXISTS (SELECT role_id,menu_id FROM system_role_menus EXCEPT SELECT * FROM saved_grants)
+    THEN RAISE EXCEPTION 'Finance cutover failed'; END IF;
+END $$;
 ROLLBACK;

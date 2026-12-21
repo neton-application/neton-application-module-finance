@@ -12,7 +12,7 @@ import table.PayWalletTable
 /**
  * 冻结记录的读写（spec WALLET_FREEZE_SPEC §3）。
  *
- * **本表是冻结的真源，`pay_wallets.freeze_price` 是它算出来的缓存。**
+ * **本表是冻结的真源，`finance_wallets.freeze_price` 是它算出来的缓存。**
  * 每一处改动冻结的地方都必须在**同一事务内**调 [recomputeFreezePriceInTx]，
  * 否则缓存与真源漂移：偏小 = 冻结失效（钱被花掉），偏大 = 多冻用户的钱。
  *

@@ -7,7 +7,7 @@ import neton.database.annotations.CreatedAt
 
 /** 提现订单审批审计（P4-C）：每次状态流转 who/when/before→after/why 留痕。 */
 @Serializable
-@Table("wallet_withdraw_audit_logs")
+@Table("finance_wallet_withdraw_audit_logs")
 data class WalletWithdrawAuditLog(
     @Id
     val id: Long = 0,

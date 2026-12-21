@@ -6,7 +6,7 @@ import neton.database.annotations.Id
 import neton.database.annotations.CreatedAt
 
 @Serializable
-@Table("pay_wallet_transactions")
+@Table("finance_wallet_transactions")
 data class PayWalletTransaction(
     @Id
     val id: Long = 0,

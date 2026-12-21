@@ -72,7 +72,7 @@ dependencies {
 }
 
 ksp {
-    arg("neton.moduleId", "payment")
+    arg("neton.moduleId", "finance")
 }
 
 // KSP emits shared Kotlin source, but its native dependencies must match the host.

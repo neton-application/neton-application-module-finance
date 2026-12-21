@@ -15,7 +15,7 @@ import neton.database.annotations.UpdatedAt
  * 明文卡号绝不入库、绝不出接口；完整卡号仅后台 reveal 接口按权限解密 + 审计。
  */
 @Serializable
-@Table("user_bank_cards")
+@Table("finance_user_bank_cards")
 data class UserBankCard(
     @Id
     val id: Long = 0,

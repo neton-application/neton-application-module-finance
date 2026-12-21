@@ -41,7 +41,7 @@ private fun UserBankCard.toView(): BankCardView = BankCardView(
  * 用户银行卡能力（P4-B1）。卡号信封加密；用户端/列表只回 masked；
  * 完整卡号仅 [adminRevealCardNo]（后台打款权限）解密 + 审计日志。
  *
- * 非 @Logic：由 [init.PaymentRuntimeBootstrap] 手动构造并 ctx.bind（注入 [BankCardCrypto]）。
+ * 非 @Logic：由 [init.FinanceRuntimeBootstrap] 手动构造并 ctx.bind（注入 [BankCardCrypto]）。
  */
 class UserBankCardLogic(
     private val log: Logger,

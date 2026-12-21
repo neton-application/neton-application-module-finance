@@ -11,7 +11,7 @@ import neton.database.annotations.CreatedAt
  * 提现订单生命周期审计仍用 [WalletWithdrawAuditLog]。
  */
 @Serializable
-@Table("pay_sensitive_audit_logs")
+@Table("finance_sensitive_audit_logs")
 data class PaySensitiveAuditLog(
     @Id
     val id: Long = 0,

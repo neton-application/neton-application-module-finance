@@ -108,7 +108,7 @@ class MoneyTransferLogic(
     private suspend fun enqueueCardOutbox(transferId: Long, channelId: String, fromUserId: Long, payload: String) {
         val ts = now()
         db.execute(
-            "INSERT INTO pay_money_message_notification_outbox " +
+            "INSERT INTO finance_money_message_notification_outbox " +
                 "(event_type, channel_id, scene, red_packet_id, related_user_id, target_user_id, payload_json, ref_type, ref_id, status, retry_count, next_retry_at, created_at, updated_at) " +
                 "VALUES (:event_type, :channel_id, 0, 0, :sender, 0, :payload, :ref_type, :ref_id, 0, 0, 0, :ts, :ts) " +
                 "ON CONFLICT (event_type, ref_type, ref_id) WHERE ref_id IS NOT NULL DO NOTHING",

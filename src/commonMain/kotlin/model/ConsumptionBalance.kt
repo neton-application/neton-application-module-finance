@@ -3,7 +3,7 @@ package model
 import neton.database.annotations.*
 
 /** 平台消费余额，金额单位为 μUSD。 */
-@Table("pay_consumption_accounts")
+@Table("finance_consumption_accounts")
 data class ConsumptionAccount(
     @Id val id: Long = 0,
     val userId: Long,
@@ -14,7 +14,7 @@ data class ConsumptionAccount(
     @UpdatedAt val updatedAt: Long? = null,
 )
 
-@Table("pay_consumption_transactions")
+@Table("finance_consumption_transactions")
 data class ConsumptionTransaction(
     @Id val id: Long = 0,
     val userId: Long,

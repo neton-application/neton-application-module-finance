@@ -55,7 +55,7 @@ suspend fun moneyDeliveryOf(
     refId: Long,
 ): Pair<String, String?> {
     val r = db.fetchAll(
-        "SELECT status, server_message_id FROM pay_money_message_notification_outbox " +
+        "SELECT status, server_message_id FROM finance_money_message_notification_outbox " +
             "WHERE ref_type=:rt AND ref_id=:ri LIMIT 1",
         mapOf("rt" to refType, "ri" to refId),
     ).firstOrNull() ?: return "PROCESSING" to null

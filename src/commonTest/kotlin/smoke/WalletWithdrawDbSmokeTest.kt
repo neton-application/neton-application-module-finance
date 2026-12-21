@@ -157,7 +157,7 @@ class WalletWithdrawDbSmokeTest {
             val cardId = view.id
             // 不可抵赖：reveal 落 DB 敏感审计行（P0/V007）
             val rev = sensitiveAudit("BANK_CARD_REVEAL", cardId)
-            assertNotNull(rev, "reveal 写 pay_sensitive_audit_logs")
+            assertNotNull(rev, "reveal 写 finance_sensitive_audit_logs")
             assertEquals(1L, rev.operatorId, "reveal 审计 operatorId")
             assertEquals(TEST_UID, rev.targetUserId, "reveal 审计 targetUserId")
 

@@ -11,7 +11,7 @@ import neton.database.annotations.UpdatedAt
  * status 见 [logic.WithdrawStateMachine]。金额 bigint(分)。
  */
 @Serializable
-@Table("wallet_withdraw_orders")
+@Table("finance_wallet_withdraw_orders")
 data class WalletWithdrawOrder(
     @Id
     val id: Long = 0,

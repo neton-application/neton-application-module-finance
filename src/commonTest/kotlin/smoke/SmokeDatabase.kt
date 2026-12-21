@@ -43,7 +43,7 @@ object SmokeDatabase {
     /**
      * 清掉某个测试用户的全部资金数据，让 smoke 可重复跑。
      *
-     * **必须先删子行再删钱包**：只删 `pay_wallets` 的话，账变和提现单会变成
+     * **必须先删子行再删钱包**：只删 `finance_wallets` 的话，账变和提现单会变成
      * 指向不存在钱包的孤儿行，`wallet-consistency-check.sh` 的
      * 「no orphan ledger / no orphan withdraw order」当场报红——脏数据是测试自己造的，
      * 但看起来像生产账务坏了。
