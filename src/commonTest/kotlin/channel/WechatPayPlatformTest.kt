@@ -54,4 +54,21 @@ class WechatPayPlatformTest {
         assertFails { platform.wire("WALLET_R_15") }
         assertTrue(logic.PayChannelSecrets.isSecret("apiV3Key"))
     }
+
+    @Test
+    fun refundNoticeRequiresValidSignatureMerchantAndState() = runBlocking {
+        val encrypted = "WdAfUJ/bBusB/++gGtC5hjAu5Abt8f65cISoly8xG6Ag5O5mXAEQuFxQjLnLt1EkK+HDzWOSTbvU6eElSZ0nDY7D/mdqJGQnFFzCzARegtrrT/26unNeGAfg2ADSABNf8ahfnpIZBTYvEoneA0ns82WSmmUFWqbus02dc/hVaMSwIfpQg1o8apQetuurF5A4rA0i3dBMhYcEpPf98cF3F+FprLw5Pm0ETpHSuKAExdstTP5Hs97HFhfmGh01huGUAweOwFWGo4ORIIgI4kru7WNYKiXkHmQMEp/vCA7B8mYZ4EWXFvmgvtVhpjjKpATZgKO9A0ZQ5eTEV0DbcN0wHC0nxvkxm+DTRQjKeg=="
+        val body = """{"event_type":"REFUND.SUCCESS","resource":{"algorithm":"AEAD_AES_256_GCM","associated_data":"refund","nonce":"123456789012","ciphertext":"$encrypted"}}"""
+        val req = PlatformNotifyRequest(body=body,headers=headers(body))
+        val r = assertNotNull(platform.parseRefundNotify(req,cfg))
+        assertEquals("wallet:recharge:15", r.order)
+        assertEquals(900L,r.amount)
+        assertEquals(1000L,r.total)
+        assertEquals("RF0015",r.merchantRefundId)
+        assertTrue(r.success)
+        assertNull(platform.parseRefundNotify(req.copy(body=body+" "),cfg))
+        assertNull(platform.parseRefundNotify(req,cfg.copy(config=cfg.config.replace("10001","10002"))))
+        val closed = body.replace("REFUND.SUCCESS","REFUND.CLOSED")
+        assertNull(platform.parseRefundNotify(req.copy(body=closed,headers=headers(closed)),cfg))
+    }
 }

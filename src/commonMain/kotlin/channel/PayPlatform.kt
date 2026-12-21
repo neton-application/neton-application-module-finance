@@ -73,6 +73,12 @@ data class RefundResult(
      * 另一些平台是异步的，这里为 false 表示"已受理"，真正的结果由退款回调带来。
      */
     val success: Boolean,
+    val order: String? = null,
+    val amount: Long? = null,
+    val trade: String? = null,
+    val closed: Boolean = false,
+    val total: Long? = null,
+    val completed: Long? = null,
 )
 
 /** 回调解析（或主动查单）的结果。 */
@@ -157,6 +163,8 @@ interface PayPlatform {
      * 这种情况下退款只能线下操作，由后台登记冲正。返回 null 让上层能明确区分
      * "平台不支持"与"调用失败"，前者不该重试。
      */
+    suspend fun queryRefund(command: RefundCommand, channel: PayChannel): RefundResult? = null
+
     suspend fun refund(command: RefundCommand, channel: PayChannel): RefundResult? = null
 
     /**

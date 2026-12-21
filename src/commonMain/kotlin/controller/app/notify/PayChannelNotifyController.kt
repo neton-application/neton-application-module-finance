@@ -88,6 +88,14 @@ class PayChannelNotifyController(private val payOrderLogic: PayOrderLogic) {
         response: HttpResponse,
         @PathVariable channelCode: String,
     ) {
+        if (payOrderLogic.isWechat(channelCode)) {
+            val names = listOf("Wechatpay-Timestamp","Wechatpay-Nonce","Wechatpay-Serial","Wechatpay-Signature")
+            val payload = PlatformNotifyRequest(body = request.text(), headers = names.associateWith { request.header(it).orEmpty() })
+            val accepted = payOrderLogic.handleRefundNotify(channelCode, payload)
+            if (!accepted) response.status = neton.core.http.HttpStatus.BAD_REQUEST
+            response.text(if (accepted) """{"code":"SUCCESS"}""" else """{"code":"FAIL"}""", "application/json")
+            return
+        }
         val ok = payOrderLogic.handleRefundNotify(channelCode, PlatformNotifyRequest(params = request.notifyParams()))
         response.text(payOrderLogic.ackBody(channelCode, ok), "text/plain; charset=utf-8")
     }

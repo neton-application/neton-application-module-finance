@@ -22,6 +22,7 @@ import (
 type Line struct {
 	Merchant, Trade, Kind string
 	Amount, Base, Fee     int64
+	RefundNo              string `json:",omitempty"`
 }
 
 var money = regexp.MustCompile(`^-?[0-9]{1,12}(\.[0-9]{1,2})?$`)
@@ -91,6 +92,14 @@ func parse(b []byte, provider, day, merchant string) []Line {
 			}
 			panic("missing CSV field " + names[0])
 		}
+		optional := func(names ...string) string {
+			for _, k := range names {
+				if i, ok := head[k]; ok && i < len(row) && row[i] != "" {
+					return row[i]
+				}
+			}
+			return ""
+		}
 		l := Line{Kind: "PAY", Merchant: get("商户订单号")}
 		if wx {
 			demand(get("商户号") == merchant && get("货币种类") == "CNY", "wrong merchant or currency")
@@ -106,6 +115,8 @@ func parse(b []byte, provider, day, merchant string) []Line {
 			case "REFUND":
 				l.Kind = "REFUND"
 				l.Amount = -abs(cents(get("申请退款金额", "退款金额")))
+				l.Base = -abs(cents(get("退款金额", "申请退款金额")))
+				l.RefundNo = optional("商户退款单号")
 			default:
 				panic("unsupported WeChat transaction")
 			}
@@ -121,7 +132,9 @@ func parse(b []byte, provider, day, merchant string) []Line {
 			case "退款":
 				l.Kind = "REFUND"
 				l.Amount = -abs(l.Amount)
-				l.Fee = -l.Fee
+				l.Fee = -cents(get("服务费"))
+				l.Base = l.Amount
+				l.RefundNo = optional("退款批次号", "商户退款单号", "退款请求号")
 			default:
 				panic("unsupported Alipay transaction")
 			}
@@ -177,8 +190,8 @@ BEGIN
    RETURN;
  END IF;
  INSERT INTO finance_daily_bills(channel_code,bill_day,provider,digest) VALUES(a.channel,a.day,a.provider,a.digest) RETURNING id INTO b;
- INSERT INTO finance_bill_lines(bill_id,line_no,merchant,trade_no,amount,fee,fee_base,kind)
- SELECT b,n,x->>'Merchant',x->>'Trade',(x->>'Amount')::bigint,(x->>'Fee')::bigint,(x->>'Base')::bigint,x->>'Kind'
+ INSERT INTO finance_bill_lines(bill_id,line_no,merchant,trade_no,amount,fee,fee_base,kind,refund_no)
+ SELECT b,n,x->>'Merchant',x->>'Trade',(x->>'Amount')::bigint,(x->>'Fee')::bigint,(x->>'Base')::bigint,x->>'Kind',x->>'RefundNo'
  FROM incoming, jsonb_array_elements(convert_from(decode(payload,'base64'),'UTF8')::jsonb) WITH ORDINALITY AS item(x,n);
 END $do$;
 COMMIT;`

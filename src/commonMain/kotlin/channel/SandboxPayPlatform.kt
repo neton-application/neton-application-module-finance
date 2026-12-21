@@ -52,6 +52,14 @@ class SandboxPayPlatform(
         )
     }
 
+    override suspend fun parseRefundNotify(request: PlatformNotifyRequest, channel: PayChannel): RefundResult? {
+        val p = request.params
+        val id = p["merchantRefundId"] ?: return null
+        val order = p["merchantOrderId"] ?: return null
+        if (p["status"] != "success") return null
+        return RefundResult(id,"SANDBOX-REFUND-$id",true,order,p["amount"]?.toLongOrNull(),"SANDBOX-${channel.code}-$order")
+    }
+
     /** 沙箱退款即时成功：用来跑通「退款 → 业务回收权益」，不经过任何平台。 */
     override suspend fun refund(command: RefundCommand, channel: PayChannel): RefundResult = RefundResult(
         merchantRefundId = command.merchantRefundId,

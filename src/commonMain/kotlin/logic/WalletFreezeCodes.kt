@@ -9,6 +9,7 @@ package logic
  */
 object WalletFreezeType {
     /** 提现冻结：创建提现单时占住，打款成功后 CONSUMED。 */
+    const val RECHARGE_REFUND = 4
     const val WITHDRAW = 1
 
     /** 单笔风控冻结：「这笔钱可能有问题」。 */
@@ -18,7 +19,7 @@ object WalletFreezeType {
     const val JUDICIAL = 3
 
     fun isAmountHold(freezeType: Int): Boolean =
-        freezeType == WITHDRAW || freezeType == RISK_HOLD
+        freezeType == RECHARGE_REFUND || freezeType == WITHDRAW || freezeType == RISK_HOLD
 }
 
 /**
@@ -43,6 +44,7 @@ object WalletFreezeStatus {
 
 /** 冻结来源（幂等键的一部分）。 */
 object WalletFreezeRefType {
+    const val REFUND = 4
     const val WITHDRAW_ORDER = 1
     const val WALLET_TRANSACTION = 2
     const val LEGAL_DOCUMENT = 3

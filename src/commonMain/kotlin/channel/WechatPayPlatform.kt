@@ -126,21 +126,62 @@ class WechatPayPlatform(
         return queryOrder(merchantOrderId, channel)?.state == PlatformOrderState.CLOSED
     }
 
-    override suspend fun parseNotify(request: PlatformNotifyRequest, channel: PayChannel): PlatformNotifyResult? {
-        return runCatching {
+    private fun decrypt(request: PlatformNotifyRequest, channel: PayChannel, refund: Boolean): JsonObject? =
+        runCatching {
             val cfg = config(channel)
             check(verify(cfg,request.body) { request.headers[it] })
             val event = json.parseToJsonElement(request.body).jsonObject
-            check(event.str("event_type") == "TRANSACTION.SUCCESS")
+            val type = event.str("event_type")
+            check(if (refund) type in setOf("REFUND.SUCCESS","REFUND.CLOSED","REFUND.ABNORMAL")
+                else type == "TRANSACTION.SUCCESS")
             val resource = event.getValue("resource").jsonObject
             check(resource.str("algorithm") == "AEAD_AES_256_GCM")
             val plain = AesGcm.decrypt(cfg.require("apiV3Key",channel).encodeToByteArray(),
                 resource.require("nonce",channel).encodeToByteArray(),
                 Base64.decode(resource.require("ciphertext",channel)),
                 resource.str("associated_data")?.encodeToByteArray()) ?: return null
-            parse(cfg,json.parseToJsonElement(plain.decodeToString()).jsonObject)
-        }.getOrNull()?.takeIf { it.state == PlatformOrderState.SUCCESS }
+            val data = json.parseToJsonElement(plain.decodeToString()).jsonObject
+            if (refund) check(type == "REFUND." + data.str("refund_status") && data.str("mchid") == cfg.str("mchId"))
+            data
+        }.getOrNull()
+
+    override suspend fun parseNotify(request: PlatformNotifyRequest, channel: PayChannel) =
+        decrypt(request, channel, false)?.let { parse(config(channel), it) }?.takeIf { it.state == PlatformOrderState.SUCCESS }
+
+    internal fun refundResult(data: JsonObject): RefundResult? {
+        val raw = data.str("out_trade_no") ?: return null
+        val id = if (raw.startsWith(reserved)) wallet + raw.removePrefix(reserved) else raw
+        if (wire(id) != raw) return null
+        val money = data["amount"]?.jsonObject ?: return null
+        if ((money.str("currency") ?: "CNY") != "CNY") return null
+        val state = data.str("refund_status") ?: data.str("status")
+        if (state !in setOf("SUCCESS","CLOSED","PROCESSING","ABNORMAL")) return null
+        return RefundResult(data.str("out_refund_no") ?: return null, data.str("refund_id") ?: return null,
+            state == "SUCCESS", id, money.str("refund")?.toLongOrNull() ?: return null,
+            data.str("transaction_id") ?: return null, state == "CLOSED",
+            money.str("total")?.toLongOrNull() ?: return null,
+            data.str("success_time")?.let { Instant.parse(it).toEpochMilliseconds() })
     }
+
+    override suspend fun parseRefundNotify(request: PlatformNotifyRequest, channel: PayChannel) =
+        decrypt(request, channel, true)?.let { refundResult(it) }
+
+    override suspend fun refund(command: RefundCommand, channel: PayChannel) =
+        refundResult(call(channel, "/v3/refund/domestic/refunds", buildJsonObject {
+            put("out_trade_no", wire(command.merchantOrderId))
+            put("out_refund_no", command.merchantRefundId)
+            put("notify_url", notify(channel).trimEnd('/') + "/refund")
+            command.reason?.let { put("reason", it) }
+            putJsonObject("amount") {
+                put("refund", command.refundAmount)
+                put("total", requireNotNull(command.originalAmount))
+                put("currency", "CNY")
+            }
+        }))
+
+    override suspend fun queryRefund(command: RefundCommand, channel: PayChannel) =
+        refundResult(call(channel, "/v3/refund/domestic/refunds/" + command.merchantRefundId))
+
 }
 
 internal fun payerIp(address: String): String = address.trim().let {

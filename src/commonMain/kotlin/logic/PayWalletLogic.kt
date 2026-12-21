@@ -540,10 +540,41 @@ class PayWalletLogic(
         }
     }
 
+    // Called only under the original order lock. Lock recharge -> wallet before reading availability.
+    internal suspend fun refundInTx(order: model.PayOrder, refund: model.PayRefund, status: Int) {
+        if (!order.merchantOrderId.startsWith("wallet:recharge:")) return
+        val id = order.merchantOrderId.substringAfterLast(':').toLong()
+        db.fetchAll("SELECT id FROM finance_wallet_recharges WHERE id=:id FOR UPDATE", mapOf("id" to id))
+        val r = PayWalletRechargeTable.get(id) ?: walletNotFound(PaymentErrorCodes.WALLET_RECHARGE_NOT_FOUND)
+        if (r.payOrderId != order.id || r.payPrice != refund.refundPrice || order.price != r.payPrice || r.payStatus != 1)
+            walletConflict(PaymentErrorCodes.AMOUNT_INVALID)
+        db.fetchAll("SELECT id FROM finance_wallets WHERE id=:id FOR UPDATE", mapOf("id" to r.walletId))
+        val ref = refund.id.toString()
+        if (status == 1) {
+            PayWalletRechargeStateMachine.ensureCanRequestRefund(r)
+            freezes.recomputeFreezePriceInTx(r.walletId)
+            val wallet = PayWalletTable.get(r.walletId) ?: walletNotFound(PaymentErrorCodes.WALLET_NOT_FOUND)
+            PayWalletFreezeRules.ensureCanFreeze(wallet.balance, wallet.freezePrice, r.totalPrice)
+            freezes.placeInTx(PayWalletFreeze(walletId=r.walletId, userId=wallet.userId,
+                freezeType=WalletFreezeType.RECHARGE_REFUND, amount=r.totalPrice,
+                refType=WalletFreezeRefType.REFUND, refId=ref, reasonCode="refund"))
+            PayWalletRechargeTable.update(r.copy(refundStatus=1, refundTotalPrice=r.totalPrice))
+            return
+        }
+        check(r.refundStatus == 1 && r.refundTotalPrice == r.totalPrice)
+        check(freezes.finishByRefInTx(WalletFreezeType.RECHARGE_REFUND, WalletFreezeRefType.REFUND, ref,
+            if (status == 2) WalletFreezeStatus.CONSUMED else WalletFreezeStatus.RELEASED))
+        if (status == 2) {
+            applyBalanceUpdate(r.walletId, -r.totalPrice, BIZ_TYPE_RECHARGE_REFUND, id, "Wallet recharge refund")
+            PayWalletRechargeTable.update(r.copy(refundStatus=2))
+        } else PayWalletRechargeTable.update(r.copy(refundStatus=0, refundTotalPrice=0))
+    }
+
     suspend fun markRechargeRefundRequested(id: Long) {
         db.transaction {
             val recharge = PayWalletRechargeTable.get(id)
                 ?: walletNotFound(PaymentErrorCodes.WALLET_RECHARGE_NOT_FOUND)
+            if (recharge.payOrderId != null) walletConflict(PaymentErrorCodes.WALLET_RECHARGE_CONCURRENT_MODIFIED)
             PayWalletRechargeStateMachine.ensureCanRequestRefund(recharge)
             PayWalletRechargeTable.update(
                 recharge.copy(
@@ -561,6 +592,7 @@ class PayWalletLogic(
             if (recharge.refundStatus == PayWalletRechargeStateMachine.REFUND_STATUS_REFUNDED) {
                 return@transaction
             }
+            if (recharge.payOrderId != null) walletConflict(PaymentErrorCodes.WALLET_RECHARGE_CONCURRENT_MODIFIED)
             PayWalletRechargeStateMachine.ensureCanMarkRefunded(recharge)
 
             // Optimistic lock: only update if refundStatus hasn't changed concurrently.

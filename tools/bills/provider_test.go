@@ -81,7 +81,7 @@ func TestSignedAlipayDownload(t *testing.T) {
 	var buf bytes.Buffer
 	z := zip.NewWriter(&buf)
 	detail := must(z.Create("data.csv"))
-	csv := "#测试\n支付宝交易号,商户订单号,业务类型,完成时间,订单金额（元）,服务费（元）\nA,order01,交易,2026-12-21 11:01:00,10.00,-0.06\nB,order01,退款,2026-12-21 12:01:00,-1.00,0.01\n"
+	csv := "#测试\n支付宝交易号,商户订单号,业务类型,完成时间,订单金额（元）,服务费（元）,退款批次号\nA,order01,交易,2026-12-21 11:01:00,10.00,-0.06,\nB,order01,退款,2026-12-21 12:01:00,-1.00,0.01,RF0001\n"
 	must(detail.Write(must(simplifiedchinese.GBK.NewEncoder().Bytes([]byte(csv)))))
 	if err := z.Close(); err != nil {
 		t.Fatal(err)
@@ -102,7 +102,7 @@ func TestSignedAlipayDownload(t *testing.T) {
 		return reply(fmt.Sprintf(`{"alipay_data_dataservice_bill_downloadurl_query_response":%s,"sign":"%s"}`, payload, sig))
 	})
 	lines := parse(g.alipay(day), "alipay", day, "")
-	if len(lines) != 2 || lines[0].Fee != 6 || lines[1].Fee != -1 || lines[1].Amount != -100 {
+	if len(lines) != 2 || lines[0].Fee != 6 || lines[1].Fee != -1 || lines[1].Amount != -100 || lines[1].RefundNo != "RF0001" || lines[1].Base != -100 {
 		t.Fatal(lines)
 	}
 	bad = true

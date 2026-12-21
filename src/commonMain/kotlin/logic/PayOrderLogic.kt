@@ -189,6 +189,13 @@ class PayOrderLogic(
     suspend fun handleChannelNotify(channelCode: String, request: PlatformNotifyRequest): Boolean {
         val route = resolveRoute(channelCode) ?: return false
         val result = route.platform.parseNotify(request, route.channel) ?: return false
+        if (result.state == PlatformOrderState.REFUNDED && route.platform is channel.AlipayPayPlatform) {
+            val original = PayOrderTable.oneWhere { PayOrder::merchantOrderId eq result.merchantOrderId } ?: return false
+            if (original.channelCode != channelCode || original.channelOrderNo != result.platformOrderNo) return false
+            // 支付宝通知只触发逐笔核实，不按累计退款金额记账。
+            val rows = PayRefundTable.query { where { PayRefund::orderId eq original.id } }.list()
+            return rows.isNotEmpty() && rows.all { it.status != 1 || syncRefund(it.id)?.status == 2 }
+        }
         if (result.state != PlatformOrderState.SUCCESS) return false
         val order = PayOrderTable.oneWhere { PayOrder::merchantOrderId eq result.merchantOrderId }
             ?: throw NotFoundException(PaymentErrorCodes.PAY_ORDER_NOT_FOUND)
@@ -453,24 +460,16 @@ class PayOrderLogic(
         return SyncResult(id, "PAID", PayOrderTable.get(id)?.status ?: STATUS_SUCCESS)
     }
 
-    /**
-     * 发起退款：调平台退款接口，登记 finance_refunds，成功则推进订单为已退款。
-     *
-     * 幂等锚点是 [merchantRefundId]：同一个号重复提交，平台应认作同一笔，
-     * 我们这边也先查库直接返回，避免重复扣商户余额。
-     *
-     * 平台不支持退款（四方普遍如此）时返回 null，调用方据此提示"需线下退款"，
-     * 而不是当成失败去重试 —— 重试多少次结果都一样。
-     *
-     * 异步退款的平台此刻只是"已受理"，订单状态由退款回调推进；
-     * 提前置为已退款会导致权益被回收而钱还没到用户手上。
-     */
+    // 先提交退款单及冻结，再调用渠道。超时保留冻结，只查单，不盲目重发。
     suspend fun refund(
         merchantOrderId: String,
         merchantRefundId: String,
         refundAmount: Long,
         reason: String? = null,
-    ): PayRefund? = db.transaction {
+    ): PayRefund? {
+        if (!Regex("[A-Za-z0-9_-]{6,64}").matches(merchantRefundId) || (reason?.encodeToByteArray()?.size ?: 0) > 80)
+            throw BadRequestException(PaymentErrorCodes.AMOUNT_INVALID)
+        val record = db.transaction {
         val found = PayOrderTable.oneWhere { PayOrder::merchantOrderId eq merchantOrderId }
             ?: throw NotFoundException(PaymentErrorCodes.PAY_ORDER_NOT_FOUND)
         val order = lockOrder(found.id) ?: throw NotFoundException(PaymentErrorCodes.PAY_ORDER_NOT_FOUND)
@@ -478,7 +477,7 @@ class PayOrderLogic(
         if (existing != null) {
             if (existing.orderId != order.id || existing.refundPrice != refundAmount)
                 throw BadRequestException(PaymentErrorCodes.AMOUNT_INVALID)
-            return@transaction existing
+            return@transaction existing to false
         }
         if (order.status != STATUS_SUCCESS) {
             throw BadRequestException(PaymentErrorCodes.PAY_ORDER_NOT_PAID)
@@ -505,55 +504,78 @@ class PayOrderLogic(
         val route = resolveRoute(order.channelCode)
             ?: throw BadRequestException(PaymentErrorCodes.PAY_CHANNEL_UNAVAILABLE)
 
-        val result = platformCall(route, "refund") {
-            route.platform.refund(
-                RefundCommand(
-                    merchantOrderId = merchantOrderId,
-                    merchantRefundId = merchantRefundId,
-                    refundAmount = refundAmount,
-                    originalAmount = order.price,
-                    reason = reason,
-                ),
-                route.channel,
-            )
-        } ?: return@transaction null
-
-        val record = PayRefundTable.insert(
-            PayRefund(
-                orderId = order.id,
-                merchantRefundId = merchantRefundId,
-                channelCode = order.channelCode,
-                channelRefundNo = result.platformRefundId,
-                payPrice = order.price,
-                refundPrice = refundAmount,
-                reason = reason,
-                // 1=处理中 2=成功，与异步平台的"已受理"区分开
-                status = if (result.success) REFUND_STATUS_SUCCESS else REFUND_STATUS_PROCESSING,
-            )
-        )
-        // 同步退款的平台此刻已确认，直接推进订单并通知业务方回收权益
-        if (result.success) updateRefund(order.id)
-        record
+        if (!route.platform.sandbox && route.platform !is channel.AlipayPayPlatform &&
+            route.platform !is channel.WechatPayPlatform) return@transaction null
+        val row = PayRefundTable.insert(PayRefund(orderId=order.id, merchantRefundId=merchantRefundId,
+            channelCode=order.channelCode, payPrice=order.price, refundPrice=refundAmount, reason=reason))
+        PayWalletLogic(log, db).refundInTx(order,row,1)
+        row to true
+        } ?: return null
+        return if (record.second) dispatchRefund(record.first,true) else record.first
     }
 
-    /** 退款回调：异步退款的平台据此确认结果并推进订单。 */
+    suspend fun syncRefund(id: Long): PayRefund? = PayRefundTable.get(id)?.let {
+        if (it.status == 1) dispatchRefund(it,false) else it
+    }
+
+    private suspend fun dispatchRefund(row: PayRefund, submit: Boolean): PayRefund {
+        val order = PayOrderTable.get(row.orderId) ?: return row
+        val route = resolveRoute(row.channelCode) ?: return row
+        val cmd = RefundCommand(order.merchantOrderId,row.merchantRefundId,row.refundPrice,row.payPrice,row.reason)
+        val result = if (route.platform.sandbox) {
+            if (submit) {
+                db.execute("INSERT INTO finance_sandbox_refunds(refund_id,amount) VALUES (:id,:amount) ON CONFLICT DO NOTHING",
+                    mapOf("id" to row.id,"amount" to row.refundPrice))
+                return row
+            }
+            val receipt = db.fetchAll("SELECT amount FROM finance_sandbox_refunds WHERE refund_id=:id",
+                mapOf("id" to row.id)).firstOrNull() ?: return row
+            channel.RefundResult(row.merchantRefundId,"SANDBOX-REFUND-"+row.merchantRefundId,true,
+                order.merchantOrderId,receipt.long("amount"),order.channelOrderNo)
+        } else platformCall(route,"refund") {
+            if (submit) route.platform.refund(cmd,route.channel) else route.platform.queryRefund(cmd,route.channel)
+        } ?: return row
+        if (result.merchantRefundId == row.merchantRefundId) settle(route.channel.code,result)
+        return PayRefundTable.get(row.id) ?: row
+    }
+
     suspend fun handleRefundNotify(channelCode: String, request: PlatformNotifyRequest): Boolean {
         val route = resolveRoute(channelCode) ?: return false
+        if (route.platform is channel.AlipayPayPlatform) return handleChannelNotify(channelCode,request)
         val result = route.platform.parseRefundNotify(request, route.channel) ?: return false
-        if (!result.success) return false
-
-        return db.transaction {
-            val found = PayRefundTable.oneWhere { PayRefund::merchantRefundId eq result.merchantRefundId }
-                ?: return@transaction false
-            val order = lockOrder(found.orderId) ?: return@transaction false
-            if (order.channelCode != channelCode || found.channelCode != channelCode) return@transaction false
-            val record = PayRefundTable.get(found.id) ?: return@transaction false
-            if (record.status != REFUND_STATUS_SUCCESS) {
-                PayRefundTable.update(record.copy(status = REFUND_STATUS_SUCCESS))
-                updateRefund(order.id)
-            }
-            true
-        }
+        return settle(channelCode,result)
     }
 
+    private suspend fun settle(code: String, result: channel.RefundResult): Boolean = db.transaction {
+        val found = PayRefundTable.oneWhere { PayRefund::merchantRefundId eq result.merchantRefundId }
+            ?: return@transaction false
+        val order = lockOrder(found.orderId) ?: return@transaction false
+        val row = PayRefundTable.get(found.id) ?: return@transaction false
+        if (order.channelCode != code || row.channelCode != code || result.order != order.merchantOrderId ||
+            result.amount != row.refundPrice || result.trade.isNullOrBlank() || result.trade != order.channelOrderNo ||
+            (result.total != null && result.total != order.price) || result.platformRefundId.isBlank() ||
+            (row.channelRefundNo != null && row.channelRefundNo != result.platformRefundId)) return@transaction false
+        val status = if (result.success) 2 else if (result.closed) 3 else 1
+        if (row.status != 1) return@transaction row.status == status
+        if (status != 1) PayWalletLogic(log,db).refundInTx(order,row,status)
+        PayRefundTable.update(row.copy(status=status,channelRefundNo=result.platformRefundId,
+            successTime=if (status == 2) result.completed ?: nowMs() else null))
+        if (status == 2) updateRefund(order.id)
+        true
+    }
+
+    suspend fun reconcileRefunds() {
+        for (row in db.fetchAll("SELECT id FROM finance_refunds WHERE status=1 ORDER BY updated_at,id LIMIT 50", emptyMap())) {
+            val id = row.long("id") ?: continue
+            try {
+                db.execute("UPDATE finance_refunds SET updated_at=:ts WHERE id=:id AND status=1",
+                    mapOf("id" to id,"ts" to nowMs()))
+                syncRefund(id)
+            } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                log.warn("pay.refund.query.failed",mapOf("id" to id))
+            }
+        }
+    }
 }

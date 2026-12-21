@@ -42,6 +42,10 @@ class PayRefundController(
      * 返回 null 表示**该平台不支持退款**（四方普遍如此），此时只能线下退款后
      * 用冲正登记 —— 这与"调用失败"是两回事，前者重试没有意义。
      */
+    @Post("/sync/{id}")
+    @Permission("pay:refund:sync")
+    suspend fun sync(@PathVariable id: Long) = payOrderLogic.syncRefund(id)
+
     @Post("/create")
     @neton.core.annotations.Permission("pay:refund:create")
     suspend fun create(@Body request: CreateRefundRequest) = payOrderLogic.refund(

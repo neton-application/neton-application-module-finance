@@ -164,15 +164,23 @@ class AlipayPayPlatform(
             command.reason?.takeIf { it.isNotBlank() }?.let { put("refund_reason", it) }
         }.toString()
 
-        val response = post(cfg, METHOD_REFUND, biz, "alipay_trade_refund_response") ?: return null
-        if (response["out_trade_no"]?.jsonPrimitive?.contentOrNull != command.merchantOrderId) return null
-        if (command.refundAmount == command.originalAmount &&
-            centsOf(response["refund_fee"]?.jsonPrimitive?.contentOrNull) != command.refundAmount) return null
-        return RefundResult(
-            merchantRefundId = command.merchantRefundId,
-            platformRefundId = response["trade_no"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-            success = true,
-        )
+        post(cfg, METHOD_REFUND, biz, "alipay_trade_refund_response")
+        // 重复请求的 refund_fee 可能是累计值，只认按 out_request_no 查到的结果。
+        return queryRefund(command, channel)
+    }
+
+    override suspend fun queryRefund(command: RefundCommand, channel: PayChannel): RefundResult? {
+        val biz = buildJsonObject {
+            put("out_trade_no", command.merchantOrderId)
+            put("out_request_no", command.merchantRefundId)
+        }.toString()
+        val data = post(config(channel), "alipay.trade.fastpay.refund.query", biz,
+            "alipay_trade_fastpay_refund_query_response") ?: return null
+        fun field(key: String) = data[key]?.jsonPrimitive?.contentOrNull
+        val trade = field("trade_no") ?: return null
+        if (field("refund_status") != "REFUND_SUCCESS") return null
+        return RefundResult(field("out_request_no") ?: return null, trade, true,
+            field("out_trade_no"), centsOf(field("refund_amount")), trade)
     }
 
     // ==================== 内部实现 ====================

@@ -119,6 +119,7 @@ class WalletFreezeLogic(
      * 可用余额是错的，而普通消费路径（红包/转账）读的正是这个缓存。
      */
     suspend fun recomputeFreezePriceInTx(walletId: Long): Long {
+        db.fetchAll("SELECT id FROM finance_wallets WHERE id=:id FOR UPDATE", mapOf("id" to walletId))
         val wallet = PayWalletTable.get(walletId) ?: walletNotFound(PaymentErrorCodes.WALLET_NOT_FOUND)
         val s = summarize(activeFreezes(walletId))
         val cache = WalletFreezeModel.freezePriceCache(wallet.balance, s.amountHolds, s.judicial)
@@ -340,7 +341,7 @@ class WalletFreezeLogic(
     /** 解除一条冻结（放行，钱回到可用余额）。提现冻结不走这里——那由提现状态机管。 */
     suspend fun release(op: OperatorContext, freezeId: Long): Boolean = db.transaction {
         val freeze = PayWalletFreezeTable.get(freezeId) ?: return@transaction false
-        requireState(freeze.freezeType != WalletFreezeType.WITHDRAW, PaymentErrorCodes.WALLET_FREEZE_WITHDRAW_HOLD)
+        requireState(freeze.freezeType !in setOf(WalletFreezeType.WITHDRAW, WalletFreezeType.RECHARGE_REFUND), PaymentErrorCodes.WALLET_FREEZE_WITHDRAW_HOLD)
         log.info("wallet.freeze.release", mapOf("freezeId" to freezeId, "operatorId" to op.operatorId))
         finishInTx(freezeId, WalletFreezeStatus.RELEASED)
     }

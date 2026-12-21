@@ -193,4 +193,14 @@ class AlipayPayPlatformTest {
         assertTrue(!platform.readyForPrepay(channel()))
         assertTrue(gateway(field, paid).readyForPrepay(channel()))
     }
+
+    @Test
+    fun refundQueryRequiresSignedSuccess() = runBlocking {
+        val field = "alipay_trade_fastpay_refund_query_response"
+        val cmd = RefundCommand("m-1","RF0001",100,1000)
+        val payload = """{"code":"10000","out_trade_no":"m-1","out_request_no":"RF0001","trade_no":"a1","refund_status":"REFUND_SUCCESS","refund_amount":"1.00"}"""
+        assertEquals(100L,gateway(field,payload).queryRefund(cmd,channel())?.amount)
+        assertNull(gateway(field,payload,"{}").queryRefund(cmd,channel()))
+        assertNull(gateway(field,payload.replace("REFUND_SUCCESS","UNKNOWN")).queryRefund(cmd,channel()))
+    }
 }
