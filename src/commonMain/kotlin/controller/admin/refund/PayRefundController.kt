@@ -17,6 +17,8 @@ class PayRefundController(
     private val payRefundLogic: PayRefundLogic,
     private val payOrderLogic: PayOrderLogic,
 ) {
+    init { finance.FinanceAccess.check(finance.Feature.PAYMENT) }
+
 
     @Get("/get/{id}")
     @Permission("pay:refund:query")

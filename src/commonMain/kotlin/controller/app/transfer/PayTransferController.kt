@@ -10,6 +10,8 @@ import logic.PaymentErrorCodes
 
 @Controller("/pay/transfer")
 class PayTransferController {
+    init { finance.FinanceAccess.check(finance.Feature.PAYMENT) }
+
 
     @Get("/sync")
     suspend fun sync(id: Long): PayTransfer? {

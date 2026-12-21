@@ -14,6 +14,8 @@ import neton.core.annotations.Query
 
 @Controller("/pay/order")
 class PayOrderController(private val payOrderLogic: PayOrderLogic) {
+    init { finance.FinanceAccess.check(finance.Feature.PAYMENT) }
+
 
     @Get("/get/{id}")
     @Permission("pay:order:query")

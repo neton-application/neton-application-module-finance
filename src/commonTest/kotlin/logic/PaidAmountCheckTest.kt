@@ -1,5 +1,7 @@
 package logic
 
+import finance.payment.PaidAmountCheck
+
 import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue

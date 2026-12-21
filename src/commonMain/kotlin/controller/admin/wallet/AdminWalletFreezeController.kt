@@ -27,6 +27,8 @@ import neton.core.interfaces.Identity
  */
 @Controller("/wallet/freeze")
 class AdminWalletFreezeController(private val logic: WalletFreezeLogic) {
+    init { finance.FinanceAccess.check(finance.Feature.WALLET) }
+
 
     /** 冻结分页（用户/类型/状态筛选）。 */
     @Get("/page")

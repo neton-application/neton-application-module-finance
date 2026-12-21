@@ -7,6 +7,8 @@ import neton.core.interfaces.Identity
 
 @Controller("/pay/wallet")
 class PayWalletController(private val payWalletLogic: PayWalletLogic) {
+    init { finance.FinanceAccess.check(finance.Feature.WALLET) }
+
 
     @Get("/get")
     suspend fun get(identity: Identity) = payWalletLogic.getWallet(identity.id.toLong())

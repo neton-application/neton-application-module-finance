@@ -17,6 +17,8 @@ import neton.core.annotations.Query
 class PayChannelController(
     private val channelLogic: PayChannelLogic
 ) {
+    init { finance.FinanceAccess.check(finance.Feature.PAYMENT) }
+
 
     @Post("/create")
     @Permission("pay:channel:create")

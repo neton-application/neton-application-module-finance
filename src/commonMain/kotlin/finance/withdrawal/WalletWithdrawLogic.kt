@@ -1,4 +1,6 @@
-package logic
+package finance.withdrawal
+
+import logic.*
 
 import dto.PageResponse
 import model.UserBankCard

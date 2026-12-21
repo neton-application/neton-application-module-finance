@@ -1,8 +1,8 @@
 package controller.app.bankcard
 
 import controller.app.bankcard.dto.BindBankCardRequest
-import logic.BankCardView
-import logic.UserBankCardLogic
+import finance.withdrawal.BankCardView
+import finance.withdrawal.UserBankCardLogic
 import neton.core.annotations.Body
 import neton.core.annotations.Controller
 import neton.core.annotations.Delete
@@ -16,6 +16,8 @@ import neton.core.interfaces.Identity
  */
 @Controller("/wallet/bank-cards")
 class UserBankCardController(private val logic: UserBankCardLogic) {
+    init { finance.FinanceAccess.check(finance.Feature.WITHDRAWAL) }
+
 
     /** 绑定银行卡。 */
     @Post("/bind")

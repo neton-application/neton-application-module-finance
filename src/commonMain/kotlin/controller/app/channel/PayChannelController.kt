@@ -7,6 +7,8 @@ import neton.core.annotations.Get
 
 @Controller("/pay/channel")
 class PayChannelController(private val payOrderLogic: PayOrderLogic) {
+    init { finance.FinanceAccess.check(finance.Feature.PAYMENT) }
+
 
     /**
      * 可用支付渠道 code 列表。

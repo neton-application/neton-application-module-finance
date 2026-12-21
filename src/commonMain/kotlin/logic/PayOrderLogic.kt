@@ -1,5 +1,7 @@
 package logic
 
+import finance.payment.PaidAmountCheck
+
 import channel.PayDisplayMode
 import channel.PayEndpointForbiddenException
 import channel.RefundCommand

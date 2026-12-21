@@ -8,7 +8,7 @@ import neton.database.annotations.UpdatedAt
 
 /**
  * 提现订单（P4-C）。申请时只冻结资金（不扣 balance），PAID 才从冻结实扣。
- * status 见 [logic.WithdrawStateMachine]。金额 bigint(分)。
+ * status 见 [finance.withdrawal.WithdrawStateMachine]。金额 bigint(分)。
  */
 @Serializable
 @Table("finance_wallet_withdraw_orders")

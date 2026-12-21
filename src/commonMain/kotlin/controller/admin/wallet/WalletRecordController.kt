@@ -25,6 +25,8 @@ data class RechargeRow(
 // Dedicated admin paths avoid collisions with app routes. Keep IDs as strings for JS clients.
 @Controller("/pay/wallet-record")
 class WalletRecordController(private val wallets: PayWalletLogic) {
+    init { finance.FinanceAccess.check(finance.Feature.WALLET) }
+
     @Get("/transactions")
     @Permission("pay:wallet-transaction:query")
     suspend fun transactions(

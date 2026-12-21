@@ -12,6 +12,8 @@ import neton.core.annotations.Query
 
 @Controller("/pay/transfer")
 class PayTransferController {
+    init { finance.FinanceAccess.check(finance.Feature.PAYMENT) }
+
 
     @Get("/get/{id}")
     @Permission("pay:transfer:query")

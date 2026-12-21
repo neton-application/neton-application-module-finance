@@ -18,6 +18,8 @@ import neton.core.interfaces.Identity
  */
 @Controller("/money-transfer")
 class UserMoneyTransferController(private val logic: MoneyTransferLogic) {
+    init { finance.FinanceAccess.check(finance.Feature.WALLET) }
+
 
     @Post("/send")
     suspend fun send(identity: Identity, @Body req: SendMoneyTransferRequest): MoneyTransferDetailVO {

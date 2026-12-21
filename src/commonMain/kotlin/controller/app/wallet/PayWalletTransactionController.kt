@@ -8,6 +8,8 @@ import neton.core.interfaces.Identity
 
 @Controller("/pay/wallet-transaction")
 class PayWalletTransactionController(private val payWalletLogic: PayWalletLogic) {
+    init { finance.FinanceAccess.check(finance.Feature.WALLET) }
+
 
     @Get("/page")
     suspend fun page(

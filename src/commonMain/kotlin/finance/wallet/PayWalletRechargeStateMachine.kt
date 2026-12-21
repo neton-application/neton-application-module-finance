@@ -1,4 +1,6 @@
-package logic
+package finance.wallet
+
+import logic.*
 
 import model.PayWalletRecharge
 

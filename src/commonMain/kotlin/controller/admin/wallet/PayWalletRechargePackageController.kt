@@ -17,6 +17,8 @@ import neton.core.annotations.Query
 class PayWalletRechargePackageController(
     private val packageLogic: PayWalletRechargePackageLogic
 ) {
+    init { finance.FinanceAccess.check(finance.Feature.WALLET) }
+
 
     @Post("/create")
     @Permission("pay:wallet-recharge-package:create")

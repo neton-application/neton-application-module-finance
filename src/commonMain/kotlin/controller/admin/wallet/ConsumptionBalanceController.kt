@@ -1,16 +1,18 @@
 package controller.admin.wallet
 
 import dto.PageResponse
-import logic.ConsumptionBalanceAdminLogic
-import logic.ConsumptionBalanceMove
-import logic.ConsumptionBalanceMoveRequest
-import logic.ConsumptionBalanceTransactionVO
-import logic.ConsumptionBalanceUserVO
+import finance.billing.ConsumptionBalanceAdminLogic
+import finance.billing.ConsumptionBalanceMove
+import finance.billing.ConsumptionBalanceMoveRequest
+import finance.billing.ConsumptionBalanceTransactionVO
+import finance.billing.ConsumptionBalanceUserVO
 import neton.core.annotations.*
 import neton.core.interfaces.Identity
 
 @Controller("/pay/consumption-balance")
 class ConsumptionBalanceController(private val balances: ConsumptionBalanceAdminLogic) {
+    init { finance.FinanceAccess.check(finance.Feature.BILLING) }
+
     @Get("/page")
     @Permission("pay:consumption-balance:query")
     suspend fun page(

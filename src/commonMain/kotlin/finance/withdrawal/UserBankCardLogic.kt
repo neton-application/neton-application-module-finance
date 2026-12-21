@@ -1,4 +1,6 @@
-package logic
+package finance.withdrawal
+
+import logic.*
 
 import kotlinx.serialization.Serializable
 import logic.crypto.BankCardCrypto

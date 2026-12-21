@@ -1,5 +1,7 @@
 package logic
 
+import finance.withdrawal.UserBankCardLogic
+
 import kotlinx.coroutines.runBlocking
 import logic.crypto.BankCardCrypto
 import neton.core.http.HttpException

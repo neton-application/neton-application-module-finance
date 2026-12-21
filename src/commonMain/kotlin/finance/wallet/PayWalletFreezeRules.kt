@@ -1,4 +1,6 @@
-package logic
+package finance.wallet
+
+import logic.*
 
 /**
  * 钱包冻结/扣款的纯校验规则（P4-B0）。

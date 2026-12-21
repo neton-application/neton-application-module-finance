@@ -2,7 +2,6 @@ package job
 
 import logic.PayOrderLogic
 import neton.core.component.NetonContext
-import neton.jobs.Job
 import neton.jobs.JobContext
 import neton.jobs.JobExecutor
 import neton.logging.Logger
@@ -10,7 +9,7 @@ import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
 
 /**
- * 本任务的 @Job id。提成常量是因为装配层要按这个 id 查它的运行期启用状态
+ * 本任务的 id。提成常量是因为装配层要按这个 id 查它的运行期启用状态
  * （启动时检查「回调基址没配 + 本任务被停用」这个组合 —— 两条到账路径同时断掉，
  * 钱会到账而额度永远不发）。两边各写一份字面量的话，改 id 时漏掉的那一处
  * 表现为「启动检查永远查不到这个任务」，而那正好是它本该响的时候不响。
@@ -28,7 +27,6 @@ const val PAY_RECONCILE_JOB_ID = "pay-order-reconcile"
  * SINGLE_NODE 是因为它会对每笔待支付订单发一次外部请求，多节点同时跑纯属浪费额度。
  */
 @OptIn(ExperimentalTime::class)
-@Job(id = PAY_RECONCILE_JOB_ID, cron = "*/10 * * * *", lockTtlMs = 600_000)
 class PayOrderReconcileJob(
     private val log: Logger,
     private val ctx: NetonContext,

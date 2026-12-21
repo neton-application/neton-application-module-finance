@@ -2,7 +2,6 @@ package job
 
 import logic.PayOrderLogic
 import neton.core.component.NetonContext
-import neton.jobs.Job
 import neton.jobs.JobContext
 import neton.jobs.JobExecutor
 import neton.logging.Logger
@@ -19,7 +18,6 @@ import kotlin.time.ExperimentalTime
  * （逻辑本身有 status 复查兜底，但重复扫只是白费数据库）。
  */
 @OptIn(ExperimentalTime::class)
-@Job(id = "pay-order-expiry", cron = "*/5 * * * *", lockTtlMs = 300_000)
 class PayOrderExpiryJob(
     private val log: Logger,
     private val ctx: NetonContext,

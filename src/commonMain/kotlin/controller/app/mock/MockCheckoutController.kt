@@ -24,6 +24,8 @@ import setting.PaymentSettingKeys
 @AllowAnonymous
 @Controller("/pay/mock")
 class MockCheckoutController(private val payOrderLogic: PayOrderLogic) {
+    init { finance.FinanceAccess.check(finance.Feature.PAYMENT) }
+
 
     /** 收银台页面。真实渠道这一步是跳转到第三方，这里用本地页面替代。 */
     @Get("/checkout")

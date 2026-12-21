@@ -1,5 +1,7 @@
 package logic
 
+import finance.wallet.PayWalletFreezeRules
+
 /**
  * 冻结体系的**纯计算核心**（spec WALLET_FREEZE_SPEC §2.1）。
  *

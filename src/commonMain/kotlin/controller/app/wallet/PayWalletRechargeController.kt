@@ -18,10 +18,13 @@ class PayWalletRechargeController(
     private val payWalletLogic: PayWalletLogic,
     private val payOrderLogic: PayOrderLogic,
 ) {
+    init { finance.FinanceAccess.check(finance.Feature.WALLET) }
+
 
     /** 建充值单（未支付）。要发起支付请接着调 [submit]。 */
     @Post("/create")
     suspend fun create(identity: Identity, @Body request: CreateWalletRechargeRequest): Long {
+        finance.FinanceAccess.check(finance.Feature.RECHARGE)
         return payWalletLogic.rechargeForUser(
             userId = identity.id.toLong(),
             totalPrice = request.totalPrice,
@@ -46,6 +49,7 @@ class PayWalletRechargeController(
         /** 支付通道码，取自 `/app/pay/channel/list`。 */
         @Query channelCode: String,
     ): PayOrderLogic.PrepayVO {
+        finance.FinanceAccess.check(finance.Feature.RECHARGE)
         val recharge = payWalletLogic.getRecharge(rechargeId)
             ?: throw neton.core.http.NotFoundException(PaymentErrorCodes.WALLET_RECHARGE_NOT_FOUND)
         val wallet = payWalletLogic.getWallet(identity.id.toLong())

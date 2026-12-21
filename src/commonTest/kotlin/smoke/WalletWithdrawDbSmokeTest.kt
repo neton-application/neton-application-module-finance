@@ -6,9 +6,9 @@ package smoke
 import kotlinx.coroutines.runBlocking
 import logic.PayWalletLogic
 import logic.OperatorContext
-import logic.UserBankCardLogic
-import logic.WalletWithdrawLogic
-import logic.WithdrawStateMachine
+import finance.withdrawal.UserBankCardLogic
+import finance.withdrawal.WalletWithdrawLogic
+import finance.withdrawal.WithdrawStateMachine
 import logic.crypto.BankCardCrypto
 import logic.crypto.EnvWalletCryptoKeyProvider
 import model.PayWallet
@@ -75,6 +75,28 @@ class WalletWithdrawDbSmokeTest {
             val wallets = PayWalletLogic(NoopLogger)
             val accounts = logic.AccountLogic(NoopLogger, neton.database.dbContext())
             val api = controller.admin.wallet.PayWalletController(wallets, accounts)
+            val db = neton.database.dbContext()
+            val ledger = finance.billing.ConsumptionBalanceLogic(db)
+            val admin = finance.billing.ConsumptionBalanceAdminLogic(db, accounts, ledger)
+            fun billing(enabled: Boolean) = finance.FinanceAccess.install(
+                neton.core.component.NetonContext(arrayOf("--finance.billing=$enabled"))
+            )
+            val button = model.Menu(name = "credit", type = 3, permission = "pay:consumption-balance:credit")
+            try {
+                billing(false)
+                kotlin.test.assertFalse(logic.MenuAvailability.allows(button))
+                val denied = kotlin.test.assertFailsWith<neton.core.http.HttpException> {
+                    controller.admin.wallet.ConsumptionBalanceController(admin)
+                }
+                assertEquals("CONSUMPTION_DISABLED", denied.message)
+                kotlin.test.assertFailsWith<neton.core.http.HttpException> { ledger.account(92L) }
+                billing(true)
+                kotlin.test.assertTrue(logic.MenuAvailability.allows(button))
+                controller.admin.wallet.ConsumptionBalanceController(admin)
+                assertEquals(123L, ledger.account(92L).balance)
+            } finally {
+                finance.FinanceAccess.install(neton.core.component.NetonContext(emptyArray()))
+            }
             val first = api.pageByUser(pageSize = 1, username = "wallet_fixture")
             assertEquals(2L, first.total.toLong())
             assertEquals("92", first.list.single().userId)

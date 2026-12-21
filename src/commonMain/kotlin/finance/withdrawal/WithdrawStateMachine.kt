@@ -1,4 +1,8 @@
-package logic
+package finance.withdrawal
+
+import finance.wallet.PayWalletRechargeStateMachine
+
+import logic.*
 
 /**
  * 提现订单状态机（P4-C）。纯校验，无 DB，照 [PayWalletRechargeStateMachine] 范式。

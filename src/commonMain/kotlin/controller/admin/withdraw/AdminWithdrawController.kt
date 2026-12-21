@@ -7,7 +7,7 @@ import controller.admin.withdraw.dto.WithdrawUnholdRequest
 import controller.admin.withdraw.dto.WithdrawMarkPaidRequest
 import controller.admin.withdraw.dto.WithdrawRejectRequest
 import logic.OperatorContext
-import logic.WalletWithdrawLogic
+import finance.withdrawal.WalletWithdrawLogic
 import model.WalletWithdrawOrder
 import neton.core.annotations.Body
 import neton.core.annotations.Controller
@@ -27,6 +27,8 @@ import neton.core.interfaces.Identity
 // @Controller 只写相对业务路径（不要再写 /admin，否则双前缀 /admin/admin/...）。
 @Controller("/wallet/withdraw")
 class AdminWithdrawController(private val logic: WalletWithdrawLogic) {
+    init { finance.FinanceAccess.check(finance.Feature.WITHDRAWAL) }
+
 
     /** 提现订单分页（状态/用户筛选）。 */
     @Get("/page")

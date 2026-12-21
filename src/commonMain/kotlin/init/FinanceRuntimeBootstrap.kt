@@ -1,12 +1,18 @@
 package init
 
+import finance.FinanceAccess
+import neton.jobs.ExecutionMode
+import neton.jobs.JobDefinition
+import neton.jobs.JobSchedule
+import neton.jobs.MutableJobRegistry
+
 import neton.core.component.NetonContext
 import neton.core.config.getEnv
 import neton.core.config.ConfigLoader
 import neton.logging.LoggerFactory
 import neton.security.crypto.HmacSha256
 import logic.PayOrderLogic
-import logic.UserBankCardLogic
+import finance.withdrawal.UserBankCardLogic
 import logic.crypto.BankCardCrypto
 import logic.crypto.EnvWalletCryptoKeyProvider
 import channel.PayPlatformRegistry
@@ -20,17 +26,35 @@ import kotlin.io.encoding.ExperimentalEncodingApi
 object FinanceRuntimeBootstrap {
     @OptIn(ExperimentalEncodingApi::class)
     fun initialize(ctx: NetonContext) {
+        FinanceAccess.install(ctx)
+        val features = FinanceAccess.current
+        val logs = ctx.get(LoggerFactory::class)
+        logs.get("finance").info("finance.features $features")
+        if (features.jobs) {
+            ctx.get(MutableJobRegistry::class).registerAll(listOf(
+                JobDefinition(
+                    id = "pay-order-expiry", schedule = JobSchedule.Cron("*/5 * * * *"),
+                    mode = ExecutionMode.SINGLE_NODE, lockTtlMs = 300000L, enabled = true,
+                    factory = { job.PayOrderExpiryJob(logs.get("job.PayOrderExpiryJob"), it) },
+                ),
+                JobDefinition(
+                    id = job.PAY_RECONCILE_JOB_ID, schedule = JobSchedule.Cron("*/10 * * * *"),
+                    mode = ExecutionMode.SINGLE_NODE, lockTtlMs = 600000L, enabled = true,
+                    factory = { job.PayOrderReconcileJob(logs.get("job.PayOrderReconcileJob"), it) },
+                ),
+            ))
+        }
         // 支付订单：渠道 registry（默认全 mock）+ 可选事件总线（装配层收集各模块监听者后 bind）。
         // 非 @Logic，因为要注入 registry/events，生成器只会注 log。
         // 在线充值到账：支付成功 → 充值单已支付 → 余额入账。
         // 在此注册而不是装配层，是因为它依赖 @Logic 装配的 PayWalletLogic，
         // 而装配层的 bind 跑在模块初始化之前，那时它还不存在。
-        ctx.get(neton.core.event.DomainEventBus::class).register(
+        if (features.payment && features.wallet) ctx.get(neton.core.event.DomainEventBus::class).register(
             logic.WalletRechargePaidListener(ctx.get(logic.PayWalletLogic::class))
         )
 
         // 本模块的全局设置定义登记进注册表，后台可见可改。
-        ctx.getOrNull(setting.SettingDefinitionRegistry::class)
+        if (features.payment) ctx.getOrNull(setting.SettingDefinitionRegistry::class)
             ?.register(setting.PaymentSettingKeys.definitions)
 
         val orderLog = ctx.get(LoggerFactory::class).get("logic.pay-order")
@@ -51,7 +75,7 @@ object FinanceRuntimeBootstrap {
         // 第一版 env 主密钥；生产可换 KMS provider（WalletCryptoKeyProvider 抽象已就位）。
         val log = ctx.get(LoggerFactory::class).get("logic.user-bank-card")
         val masterKeyB64 = getEnv(EnvWalletCryptoKeyProvider.ENV_KEY_NAME)
-        val crypto: BankCardCrypto? = if (masterKeyB64.isNullOrBlank()) {
+        val crypto: BankCardCrypto? = if (!features.withdrawal || masterKeyB64.isNullOrBlank()) {
             log.warn(
                 "bank-card.crypto.disabled",
                 mapOf("reason" to "env ${EnvWalletCryptoKeyProvider.ENV_KEY_NAME} not set"),

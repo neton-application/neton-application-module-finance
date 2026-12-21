@@ -1,4 +1,6 @@
-package logic
+package finance.billing
+
+import logic.*
 
 import dto.PageResponse
 import model.ConsumptionAccount
@@ -11,6 +13,7 @@ import table.ConsumptionTransactionTable
 @neton.core.annotations.Logic
 class ConsumptionBalanceLogic(private val db: DbContext) {
     suspend fun account(userId: Long): ConsumptionAccount {
+        finance.FinanceAccess.check(finance.Feature.BILLING)
         ConsumptionAccountTable.oneWhere { ConsumptionAccount::userId eq userId }?.let { return it }
         db.execute(
             "INSERT INTO finance_consumption_accounts (user_id) VALUES (:uid) ON CONFLICT (user_id) DO NOTHING",
@@ -19,17 +22,22 @@ class ConsumptionBalanceLogic(private val db: DbContext) {
         return checkNotNull(ConsumptionAccountTable.oneWhere { ConsumptionAccount::userId eq userId })
     }
 
-    suspend fun accounts(userIds: List<Long>): Map<Long, ConsumptionAccount> =
-        if (userIds.isEmpty()) emptyMap() else ConsumptionAccountTable.query {
+    suspend fun accounts(userIds: List<Long>): Map<Long, ConsumptionAccount> {
+        finance.FinanceAccess.check(finance.Feature.BILLING)
+        return if (userIds.isEmpty()) emptyMap() else ConsumptionAccountTable.query {
             where { ConsumptionAccount::userId `in` userIds }
         }.list().associateBy { it.userId }
+    }
 
-    suspend fun transactions(userId: Long): List<ConsumptionTransaction> =
-        ConsumptionTransactionTable.query {
+    suspend fun transactions(userId: Long): List<ConsumptionTransaction> {
+        finance.FinanceAccess.check(finance.Feature.BILLING)
+        return ConsumptionTransactionTable.query {
             where { ConsumptionTransaction::userId eq userId }
         }.list()
+    }
 
     suspend fun transactionPage(userId: Long, page: Int, size: Int): PageResponse<ConsumptionTransaction> {
+        finance.FinanceAccess.check(finance.Feature.BILLING)
         val result = ConsumptionTransactionTable.query {
             where { ConsumptionTransaction::userId eq userId }
             orderBy(ConsumptionTransaction::id.desc())
@@ -39,6 +47,7 @@ class ConsumptionBalanceLogic(private val db: DbContext) {
 
     /** 调用方在同一事务内维护业务预留状态。 */
     suspend fun reserveInTx(userId: Long, amount: Long): Boolean {
+        finance.FinanceAccess.check(finance.Feature.BILLING)
         require(amount >= 0)
         account(userId)
         return db.execute(
@@ -49,10 +58,12 @@ class ConsumptionBalanceLogic(private val db: DbContext) {
     }
 
     suspend fun lockInTx(userId: Long) {
+        finance.FinanceAccess.check(finance.Feature.BILLING)
         db.execute("SELECT id FROM finance_consumption_accounts WHERE user_id = :uid FOR UPDATE", mapOf("uid" to userId))
     }
 
     suspend fun releaseInTx(userId: Long, amount: Long) {
+        finance.FinanceAccess.check(finance.Feature.BILLING)
         require(amount >= 0)
         db.execute(
             "UPDATE finance_consumption_accounts SET reserved_balance = GREATEST(reserved_balance - :amount, 0) WHERE user_id = :uid",
@@ -72,6 +83,7 @@ class ConsumptionBalanceLogic(private val db: DbContext) {
         operatorId: Long? = null,
         remark: String? = null,
     ): Long {
+        finance.FinanceAccess.check(finance.Feature.BILLING)
         val account = account(userId)
         lockInTx(userId)
         if (ref != null) {

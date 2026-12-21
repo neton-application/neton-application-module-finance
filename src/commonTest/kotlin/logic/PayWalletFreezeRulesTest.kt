@@ -1,5 +1,7 @@
 package logic
 
+import finance.wallet.PayWalletFreezeRules
+
 import neton.core.http.HttpException
 import kotlin.test.Test
 import kotlin.test.assertEquals

@@ -5,7 +5,7 @@ import controller.app.withdraw.dto.WithdrawOrderUserVO
 import controller.app.withdraw.dto.toUserVO
 import dto.PageResponse
 import logic.OperatorContext
-import logic.WalletWithdrawLogic
+import finance.withdrawal.WalletWithdrawLogic
 import neton.core.annotations.Body
 import neton.core.annotations.Controller
 import neton.core.annotations.Get
@@ -20,6 +20,8 @@ import neton.core.interfaces.Identity
  */
 @Controller("/wallet/withdraw")
 class UserWithdrawController(private val logic: WalletWithdrawLogic) {
+    init { finance.FinanceAccess.check(finance.Feature.WITHDRAWAL) }
+
 
     /** 提交提现申请：校验可用余额 → 建单 PENDING + 冻结。 */
     @Post("/create")

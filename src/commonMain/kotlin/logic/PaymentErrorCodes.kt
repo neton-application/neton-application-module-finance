@@ -6,6 +6,7 @@ package logic
  * 机器码一经发布即是对外契约，不改名。
  */
 object PaymentErrorCodes {
+    const val FINANCE_DISABLED = "FINANCE_DISABLED"
     const val CONSUMPTION_DISABLED = "CONSUMPTION_DISABLED"
     // ---- 通用参数 ----
     /** 金额非法（≤0 / 超出订单金额等）；字段错误给出具体字段。 */

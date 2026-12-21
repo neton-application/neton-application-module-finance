@@ -19,6 +19,8 @@ class PayWalletFreezeController(
     private val payWalletLogic: PayWalletLogic,
     private val freezeLogic: WalletFreezeLogic,
 ) {
+    init { finance.FinanceAccess.check(finance.Feature.WALLET) }
+
 
     @Get("/page")
     suspend fun page(

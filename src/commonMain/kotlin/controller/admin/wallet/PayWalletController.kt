@@ -26,6 +26,8 @@ import neton.core.interfaces.Identity
 
 @Controller("/pay/wallet")
 class PayWalletController(private val payWalletLogic: PayWalletLogic, private val accounts: AccountLogic) {
+    init { finance.FinanceAccess.check(finance.Feature.WALLET) }
+
 
     // Page users first. No account creation on reads, including empty searches.
     @Get("/page-by-user")

@@ -31,6 +31,8 @@ import setting.PaymentSettingKeys
 @AllowAnonymous
 @Controller(PAY_NOTIFY_ROUTE)
 class PayChannelNotifyController(private val payOrderLogic: PayOrderLogic) {
+    init { finance.FinanceAccess.check(finance.Feature.PAYMENT) }
+
 
     /**
      * 渠道回调。

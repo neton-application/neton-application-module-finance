@@ -1,5 +1,7 @@
 package logic
 
+import finance.wallet.PayWalletRechargeStateMachine
+
 import neton.core.http.HttpException
 import neton.core.http.NetonErrorCode
 import kotlin.test.Test

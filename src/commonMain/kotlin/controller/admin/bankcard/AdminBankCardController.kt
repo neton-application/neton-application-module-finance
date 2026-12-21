@@ -1,8 +1,8 @@
 package controller.admin.bankcard
 
-import logic.BankCardView
+import finance.withdrawal.BankCardView
 import logic.OperatorContext
-import logic.UserBankCardLogic
+import finance.withdrawal.UserBankCardLogic
 import neton.core.annotations.Controller
 import neton.core.annotations.Get
 import neton.core.annotations.PathVariable
@@ -18,6 +18,8 @@ import neton.core.interfaces.Identity
 // 路由组 admin 由包名推断 → 框架挂 /admin 前缀；@Controller 写相对路径即可。
 @Controller("/wallet/bank-cards")
 class AdminBankCardController(private val logic: UserBankCardLogic) {
+    init { finance.FinanceAccess.check(finance.Feature.WITHDRAWAL) }
+
 
     /**
      * 查某个用户绑定的银行卡（仅掩码）。

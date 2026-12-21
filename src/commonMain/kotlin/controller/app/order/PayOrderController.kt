@@ -11,6 +11,8 @@ import neton.core.annotations.PathVariable
 
 @Controller("/pay/order")
 class PayOrderController(private val payOrderLogic: PayOrderLogic) {
+    init { finance.FinanceAccess.check(finance.Feature.PAYMENT) }
+
 
     @Get("/get/{id}")
     suspend fun get(@PathVariable id: Long): PayOrder? {

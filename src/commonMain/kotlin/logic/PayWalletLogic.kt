@@ -1,5 +1,9 @@
 package logic
 
+import finance.wallet.PayWalletFreezeRules
+import finance.wallet.PayWalletRechargeStateMachine
+import finance.withdrawal.WithdrawStateMachine
+
 import dto.PageResponse
 import model.PayWallet
 import model.PayWalletFreeze
@@ -63,6 +67,7 @@ class PayWalletLogic(
     }
 
     suspend fun getWalletByUserId(userId: Long): PayWallet? {
+        finance.FinanceAccess.check(finance.Feature.WALLET)
         return PayWalletTable.oneWhere { PayWallet::userId eq userId }
     }
 
@@ -322,6 +327,7 @@ class PayWalletLogic(
      * - **不改** totalRecharge/totalExpense（红包/转账非充值非消费计数；账变真相以 ledger 为准）。
      */
     suspend fun applyMoneyMoveInTx(walletId: Long, price: Long, bizType: Int, bizId: Long, title: String) {
+        finance.FinanceAccess.check(finance.Feature.WALLET)
         if (withdrawLedgerExists(bizType, bizId)) return
         val wallet = PayWalletTable.get(walletId) ?: walletNotFound(PaymentErrorCodes.WALLET_NOT_FOUND)
         val newBalance = wallet.balance + price
@@ -631,7 +637,7 @@ class PayWalletLogic(
         val totalExpense = w?.long("exp") ?: 0L
 
         // 提现按状态聚合（pending=0 / approved=1 / paid=3）
-        val rows = db.fetchAll(
+        val rows = if (!finance.FinanceAccess.current.withdrawal) emptyList() else db.fetchAll(
             "SELECT status, COUNT(*) AS c, COALESCE(SUM(amount),0)::bigint AS amt " +
                 "FROM finance_wallet_withdraw_orders GROUP BY status"
         )

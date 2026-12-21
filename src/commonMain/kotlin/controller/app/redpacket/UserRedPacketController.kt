@@ -19,6 +19,8 @@ import neton.core.interfaces.Identity
  */
 @Controller("/red-packet")
 class UserRedPacketController(private val logic: RedPacketLogic) {
+    init { finance.FinanceAccess.check(finance.Feature.WALLET) }
+
 
     @Post("/send")
     suspend fun send(identity: Identity, @Body req: SendRedPacketRequest): RedPacketDetailVO {

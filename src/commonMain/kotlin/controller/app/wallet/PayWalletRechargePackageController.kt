@@ -8,6 +8,8 @@ import neton.core.annotations.Get
 
 @Controller("/pay/wallet-recharge-package")
 class PayWalletRechargePackageController {
+    init { finance.FinanceAccess.check(finance.Feature.WALLET) }
+
 
     @Get("/list")
     suspend fun list(): List<PayWalletRechargePackage> {

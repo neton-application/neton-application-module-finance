@@ -1,4 +1,6 @@
-package logic
+package finance.payment
+
+import logic.*
 
 /**
  * 入账前的金额核对：平台说「支付成功」还不够，实付必须**恰好**等于订单金额。

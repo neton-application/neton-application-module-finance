@@ -11,6 +11,8 @@ import neton.core.annotations.Post
 
 @Controller("/pay/wallet-recharge")
 class PayWalletRechargeController(private val payWalletLogic: PayWalletLogic) {
+    init { finance.FinanceAccess.check(finance.Feature.WALLET) }
+
 
     @Post("/update-paid")
     @Permission("pay:wallet-recharge:update")
