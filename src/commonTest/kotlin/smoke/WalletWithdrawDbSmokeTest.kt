@@ -81,10 +81,17 @@ class WalletWithdrawDbSmokeTest {
             fun billing(enabled: Boolean) = finance.FinanceAccess.install(
                 neton.core.component.NetonContext(arrayOf("--finance.billing=$enabled"))
             )
+            // The isolated wallet_users fixture gives user 1 role 1. Disable wildcard
+            // evaluation to exercise the normal permission path with the same grants.
+            val permissions = logic.PermissionLogic(NoopLogger, security.CodeMatchSuperAdminEvaluator(emptySet()), db)
             val button = model.Menu(name = "credit", type = 3, permission = "pay:consumption-balance:credit")
             try {
                 billing(false)
                 kotlin.test.assertFalse(logic.MenuAvailability.allows(button))
+                val visible = permissions.listRoleMenus(1L).toSet()
+                val codes = permissions.resolvePermissions(1L)
+                kotlin.test.assertTrue("pay:wallet:query" in codes)
+                kotlin.test.assertFalse(codes.any { it.startsWith("pay:consumption-balance:") })
                 val denied = kotlin.test.assertFailsWith<neton.core.http.HttpException> {
                     controller.admin.wallet.ConsumptionBalanceController(admin)
                 }
@@ -92,6 +99,8 @@ class WalletWithdrawDbSmokeTest {
                 kotlin.test.assertFailsWith<neton.core.http.HttpException> { ledger.account(92L) }
                 billing(true)
                 kotlin.test.assertTrue(logic.MenuAvailability.allows(button))
+                assertEquals(4, (permissions.listRoleMenus(1L).toSet() - visible).size)
+                kotlin.test.assertTrue("pay:consumption-balance:credit" in permissions.resolvePermissions(1L))
                 controller.admin.wallet.ConsumptionBalanceController(admin)
                 assertEquals(123L, ledger.account(92L).balance)
             } finally {
