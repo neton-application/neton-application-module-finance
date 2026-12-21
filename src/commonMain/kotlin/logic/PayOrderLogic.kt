@@ -566,6 +566,7 @@ class PayOrderLogic(
         val changed = row.copy(status=if (review) 6 else row.status, lastResult=outcome,
             checkCount=row.checkCount+1, checkedAt=now)
         PayRefundTable.update(changed)
+        if (review) log.warn("pay.refund.review",mapOf("id" to row.id,"reason" to outcome))
         audit(row.id,outcome)
         changed
     }
@@ -588,6 +589,7 @@ class PayOrderLogic(
             if (row.status != before.status || row.checkCount != version + (if (release) 1 else 0)) reject()
             val wallet = PayWalletLogic(log,db)
             val now = nowMs()
+            audit(id,action,actor,note.trim())
             val next = when {
                 release -> {
                     if (!RefundPolicy.releasable(row,now)) reject()
@@ -605,10 +607,28 @@ class PayOrderLogic(
                 else -> row
             }.copy(reviewer=actor,reviewNote=note.trim(),checkCount=row.checkCount+1)
             PayRefundTable.update(next)
-            audit(id,action,actor,note.trim())
-            if (recover) updateRefund(order.id)
+            if (recover) {
+                updateRefund(order.id)
+                if (db.fetchAll("SELECT refund_id FROM finance_refund_recoveries WHERE refund_id=:id AND paid<due",
+                    mapOf("id" to id)).isNotEmpty()) log.warn("pay.refund.debt",mapOf("id" to id))
+            }
             next
         }
+    }
+
+    suspend fun retryRecovery(id: Long, actor: Long, note: String, expected: Long) = db.transaction {
+        if (note.trim().length !in 8..500) throw BadRequestException("REFUND_REVIEW_INVALID")
+        val args = mapOf("id" to id)
+        val walletId = db.fetchAll("SELECT wallet_id FROM finance_refund_recoveries WHERE refund_id=:id",args)
+            .firstOrNull()?.long("wallet_id") ?: throw BadRequestException("REFUND_REVIEW_INVALID")
+        db.fetchAll("SELECT id FROM finance_wallets WHERE id=:id FOR UPDATE",mapOf("id" to walletId))
+        val pending = db.fetchAll("SELECT due-paid AS outstanding FROM finance_refund_recoveries WHERE refund_id=:id FOR UPDATE",args)
+            .first().long("outstanding")
+        if (pending <= 0 || pending != expected) throw BadRequestException("REFUND_REVIEW_INVALID")
+        audit(id,"RETRY",actor,note.trim())
+        PayWalletLogic(log,db).collectInTx(walletId,only=id,actor=actor)
+        db.fetchAll("SELECT due-paid AS outstanding FROM finance_refund_recoveries WHERE refund_id=:id",args)
+            .first().long("outstanding")
     }
 
     suspend fun handleRefundNotify(channelCode: String, request: PlatformNotifyRequest): Boolean {
@@ -635,6 +655,8 @@ class PayOrderLogic(
             PayRefundTable.update(row.copy(status=late,channelRefundNo=result.platformRefundId,
                 lastResult=outcome,checkCount=row.checkCount+1,checkedAt=nowMs(),
                 successTime=if (result.success) result.completed ?: nowMs() else null))
+            if (late == 5 || (late == 4 && row.channelRefundNo == null))
+                log.warn("pay.refund.late",mapOf("id" to row.id,"reason" to outcome))
             audit(row.id,outcome)
             return@transaction true
         }

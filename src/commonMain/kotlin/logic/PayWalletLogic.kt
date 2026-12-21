@@ -209,7 +209,8 @@ class PayWalletLogic(
             price = price,
             balance = newBalance
         )
-        PayWalletTransactionTable.insert(transaction)
+        val entry = PayWalletTransactionTable.insert(transaction)
+        if (price > 0) collectInTx(walletId, creditId=entry.id)
         log.info("wallet.balance.updated", mapOf("walletId" to walletId, "price" to price, "newBalance" to newBalance))
     }
 
@@ -273,6 +274,7 @@ class PayWalletLogic(
         db.transaction { deductFrozenInTx(walletId, amount, bizId, title) }
 
     suspend fun deductFrozenInTx(walletId: Long, amount: Long, bizId: Long, title: String) {
+        freezes.recomputeFreezePriceInTx(walletId)
         if (withdrawLedgerExists(BIZ_TYPE_WITHDRAW_DEDUCT, bizId)) return
         val wallet = PayWalletTable.get(walletId)
             ?: walletNotFound(PaymentErrorCodes.WALLET_NOT_FOUND)
@@ -304,8 +306,8 @@ class PayWalletLogic(
 
     private suspend fun insertWithdrawLedger(
         walletId: Long, bizType: Int, bizId: Long, title: String, price: Long, balance: Long
-    ) {
-        PayWalletTransactionTable.insert(
+    ): PayWalletTransaction {
+        return PayWalletTransactionTable.insert(
             PayWalletTransaction(
                 walletId = walletId,
                 bizType = bizType,
@@ -329,6 +331,7 @@ class PayWalletLogic(
      */
     suspend fun applyMoneyMoveInTx(walletId: Long, price: Long, bizType: Int, bizId: Long, title: String) {
         finance.FinanceAccess.check(finance.Feature.WALLET)
+        freezes.recomputeFreezePriceInTx(walletId)
         if (withdrawLedgerExists(bizType, bizId)) return
         val wallet = PayWalletTable.get(walletId) ?: walletNotFound(PaymentErrorCodes.WALLET_NOT_FOUND)
         val newBalance = wallet.balance + price
@@ -340,7 +343,9 @@ class PayWalletLogic(
             )
         }
         PayWalletTable.update(wallet.copy(balance = newBalance))
-        insertWithdrawLedger(walletId, bizType, bizId, title, price = price, balance = newBalance)
+        freezes.recomputeFreezePriceInTx(walletId)
+        val entry = insertWithdrawLedger(walletId, bizType, bizId, title, price = price, balance = newBalance)
+        if (price > 0) collectInTx(walletId, creditId=entry.id)
         log.info("wallet.money.move", mapOf("walletId" to walletId, "price" to price, "bizType" to bizType, "bizId" to bizId))
     }
 
@@ -563,8 +568,12 @@ class PayWalletLogic(
         }
         if (recover) {
             check(status == 2 && r.refundStatus == 0)
-            applyBalanceUpdate(r.walletId, -r.totalPrice, BIZ_TYPE_RECHARGE_REFUND, id, "Late recharge refund")
-            PayWalletRechargeTable.update(r.copy(refundStatus=2, refundTotalPrice=r.totalPrice))
+            val now = kotlin.time.Clock.System.now().toEpochMilliseconds()
+            db.execute("""INSERT INTO finance_refund_recoveries(refund_id,recharge_id,wallet_id,due,opened_at,updated_at)
+                VALUES (:id,:rid,:wid,:due,:ts,:ts)""",
+                mapOf("id" to refund.id,"rid" to id,"wid" to r.walletId,"due" to r.totalPrice,"ts" to now))
+            PayWalletRechargeTable.update(r.copy(refundStatus=1, refundTotalPrice=0))
+            collectInTx(r.walletId)
             return
         }
         check(r.refundStatus == 1 && r.refundTotalPrice == r.totalPrice)
@@ -574,6 +583,41 @@ class PayWalletLogic(
             applyBalanceUpdate(r.walletId, -r.totalPrice, BIZ_TYPE_RECHARGE_REFUND, id, "Wallet recharge refund")
             PayWalletRechargeTable.update(r.copy(refundStatus=2))
         } else PayWalletRechargeTable.update(r.copy(refundStatus=0, refundTotalPrice=0))
+    }
+
+    // Wallet first, then debt rows in a stable order. No order lock is taken by the credit path.
+    internal suspend fun collectInTx(walletId: Long, creditId: Long? = null, only: Long? = null, actor: Long? = null) {
+        if (db.fetchAll("SELECT refund_id FROM finance_refund_recoveries WHERE wallet_id=:wid AND paid<due LIMIT 1",
+                mapOf("wid" to walletId)).isEmpty()) return
+        freezes.recomputeFreezePriceInTx(walletId)
+        var wallet = PayWalletTable.get(walletId) ?: walletNotFound(PaymentErrorCodes.WALLET_NOT_FOUND)
+        val debts = db.fetchAll("""SELECT * FROM finance_refund_recoveries WHERE wallet_id=:wid AND paid<due
+            ORDER BY opened_at,refund_id FOR UPDATE""",mapOf("wid" to walletId))
+        for (d in debts) {
+            val id = d.long("refund_id")
+            if (only != null && only != id) continue
+            val due = d.long("due")
+            val paid = d.long("paid")
+            val amount = RecoveryPolicy.collectible(wallet.balance,wallet.freezePrice,due,paid)
+            if (amount == 0L) break
+            val rid = d.long("recharge_id")
+            val now = kotlin.time.Clock.System.now().toEpochMilliseconds()
+            val total = paid + amount
+            wallet = wallet.copy(balance=wallet.balance-amount,totalExpense=wallet.totalExpense+amount)
+            PayWalletTable.update(wallet)
+            val entry = insertWithdrawLedger(walletId,BIZ_TYPE_RECHARGE_REFUND,rid,"充值退款追缴", -amount,wallet.balance)
+            db.execute("""UPDATE finance_refund_recoveries SET paid=:total,updated_at=:ts WHERE refund_id=:id""",
+                mapOf("total" to total,"ts" to now,"id" to id))
+            val changed = db.fetchAll("""UPDATE finance_wallet_recharges SET refund_total_price=:total,
+                refund_status=:state,updated_at=:ts WHERE id=:rid AND wallet_id=:wid AND refund_status=1
+                AND refund_total_price=:paid RETURNING id""",mapOf("total" to total,"state" to (if (total==due) 2 else 1),
+                "ts" to now,"rid" to rid,"wid" to walletId,"paid" to paid))
+            check(changed.size == 1)
+            db.execute("""INSERT INTO finance_refund_events(refund_id,outcome,actor,amount,ledger_id,credit_id,occurred_at)
+                VALUES (:id,:outcome,:actor,:amount,:ledger,:credit,:ts)""",
+                mapOf("id" to id,"outcome" to (if (total==due) "COLLECTED" else "PARTIAL"),
+                    "actor" to actor,"amount" to amount,"ledger" to entry.id,"credit" to creditId,"ts" to now))
+        }
     }
 
     suspend fun markRechargeRefundRequested(id: Long) {
