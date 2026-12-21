@@ -54,6 +54,7 @@ class PayWalletRechargeController(
         if (wallet == null || recharge.walletId != wallet.id) {
             throw neton.core.http.NotFoundException(PaymentErrorCodes.WALLET_RECHARGE_NOT_FOUND)
         }
+        if (recharge.payStatus == finance.wallet.PayWalletRechargeStateMachine.PAY_STATUS_CLOSED) throw neton.core.http.BadRequestException(PaymentErrorCodes.PAY_ORDER_EXPIRED)
         if (recharge.payStatus != 0) throw neton.core.http.BadRequestException(PaymentErrorCodes.WALLET_RECHARGE_ALREADY_PAID)
 
         return payOrderLogic.submitRecharge(rechargeId, wallet.id, channelCode)

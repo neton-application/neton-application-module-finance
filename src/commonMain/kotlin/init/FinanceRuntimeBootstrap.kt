@@ -111,7 +111,11 @@ internal fun paymentPlatformRegistry(ctx: NetonContext): PayPlatformRegistry {
         override suspend fun start() = Unit
         override suspend fun stop() = platformHttp.close()
     })
-    val hooks = ctx.getOrNull(channel.PayCallbackHooks::class) ?: channel.PayCallbackHooks()
+    val hooks = ctx.getOrNull(channel.PayCallbackHooks::class) ?: run {
+        val origin = getEnv("NETON_PAYMENT_PUBLIC_ORIGIN")?.trim()?.trimEnd('/').orEmpty()
+        require(origin.isEmpty() || Regex("https://[A-Za-z0-9.-]+(:[0-9]+)?").matches(origin))
+        channel.PayCallbackHooks(notifyUrlOf = channel.payNotifyUrlOf(origin))
+    }
     return PayPlatformRegistry.default(platformHttp, notifyUrlOf = hooks.notifyUrlOf, returnUrlOf = hooks.returnUrlOf)
 }
 

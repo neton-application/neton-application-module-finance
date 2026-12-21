@@ -41,6 +41,7 @@ import neton.logging.Logger
  * 非 @Logic —— 需要注入 [PayChannelRegistry] 与 [DomainEventBus]，
  * 由 FinanceRuntimeBootstrap 手动装配（KSP @Logic 只支持单 logger）。
  */
+@OptIn(kotlin.time.ExperimentalTime::class)
 class PayOrderLogic(
     private val log: Logger,
     private val platforms: PayPlatformRegistry = PayPlatformRegistry.sandboxOnly(),
@@ -104,7 +105,10 @@ class PayOrderLogic(
     suspend fun payableChannels(): List<PayChannel> {
         val mockEnabled = mockEnabled()
         return PayChannelTable.query { where { PayChannel::status eq 1 } }.list()
-            .filter { platforms.platform(it.platformCode)?.sandbox == mockEnabled }
+            .filter { channel ->
+                val platform = platforms.platform(channel.platformCode)
+                platform != null && platform.sandbox == mockEnabled && platform.readyForPrepay(channel)
+            }
     }
 
     suspend fun mockEnabled(): Boolean = allowMock && PaymentSettingKeys.MOCK_PAY_ENABLED.currentValue()
@@ -133,30 +137,33 @@ class PayOrderLogic(
         }
         val route = resolveRoute(order.channelCode)
             ?: throw BadRequestException(PaymentErrorCodes.PAY_CHANNEL_UNAVAILABLE)
-        return prepay(PayOrderTable.insert(order.copy(status = STATUS_WAITING)), route)
+        requireReady(route)
+        return prepay(PayOrderTable.insert(order.copy(status = STATUS_WAITING, expireTime = deadline(order.expireTime))), route)
     }
 
     /** Reserve one order before calling the gateway. A sandbox checkout can be reopened safely. */
     internal suspend fun submitRecharge(id: Long, walletId: Long, channel: String): PrepayVO {
         finance.FinanceAccess.check(finance.Feature.RECHARGE)
         val route = resolveRoute(channel) ?: throw BadRequestException(PaymentErrorCodes.PAY_CHANNEL_UNAVAILABLE)
+        requireReady(route)
         val merchant = WalletRechargePaidListener.merchantOrderId(id)
         val order = db.transaction {
             db.fetchAll("SELECT id FROM finance_wallet_recharges WHERE id=:id FOR UPDATE", mapOf("id" to id))
             val recharge = PayWalletRechargeTable.get(id)?.takeIf { it.walletId == walletId }
                 ?: walletNotFound(PaymentErrorCodes.WALLET_RECHARGE_NOT_FOUND)
+            if (recharge.payStatus == finance.wallet.PayWalletRechargeStateMachine.PAY_STATUS_CLOSED) throw neton.core.http.BadRequestException(PaymentErrorCodes.PAY_ORDER_EXPIRED)
             if (recharge.payStatus != 0) walletConflict(PaymentErrorCodes.WALLET_RECHARGE_ALREADY_PAID)
             val existing = PayOrderTable.oneWhere { PayOrder::merchantOrderId eq merchant }
             if (existing != null) {
                 if (!route.platform.sandbox || existing.channelCode != channel || existing.status != STATUS_WAITING ||
-                    existing.price != recharge.payPrice || existing.id != recharge.payOrderId) {
+                    (existing.expireTime ?: Long.MAX_VALUE) <= nowMs() || existing.price != recharge.payPrice || existing.id != recharge.payOrderId) {
                     walletConflict(PaymentErrorCodes.WALLET_RECHARGE_ORDER_MISMATCH)
                 }
                 return@transaction existing
             }
             if (recharge.payOrderId != null) walletConflict(PaymentErrorCodes.WALLET_RECHARGE_ORDER_MISMATCH)
             val created = PayOrderTable.insert(PayOrder(merchantOrderId = merchant, subject = "钱包充值",
-                price = recharge.payPrice, channelCode = channel, status = STATUS_WAITING))
+                price = recharge.payPrice, channelCode = channel, status = STATUS_WAITING, expireTime = deadline(null)))
             PayWalletRechargeTable.update(recharge.copy(payOrderId = created.id, payChannelCode = channel))
             created
         }
@@ -187,6 +194,7 @@ class PayOrderLogic(
             ?: throw NotFoundException(PaymentErrorCodes.PAY_ORDER_NOT_FOUND)
         if (order.channelCode != channelCode) return false
         if (!amountMatches(order, result, route.platform.sandbox, "notify")) return false
+        if (route.platform.sandbox && !recordSandboxReceipt(order.merchantOrderId, channelCode)) return false
         return when (updateSuccess(order.id, result.platformOrderNo, result.paidAt ?: return false)) {
             PaidTransition.APPLIED, PaidTransition.DUPLICATE -> true
             PaidTransition.REJECTED -> false
@@ -305,94 +313,108 @@ class PayOrderLogic(
         log.info("pay.order.refund", mapOf("id" to id))
     }
 
-    /**
-     * 关闭已过期的待支付订单，并发布 [PayOrderClosedEvent]。
-     *
-     * 原先 `expireTime` 字段存了却没人读：订单开出去就永远挂在"待支付"，
-     * 既占着 merchantOrderId（业务侧想重新下单会撞唯一键），
-     * 后台看到的待支付数也是假的。
-     *
-     * 逐单独立事务：一批里某单的监听者失败不该把其它单的关闭一起回滚。
-     *
-     * @return 本次关闭的订单数
-     */
-    suspend fun closeExpired(now: Long, batchSize: Int = 200): Int {
-        val expired = PayOrderTable.query {
-            where {
-                and(
-                    PayOrder::status eq STATUS_WAITING,
-                    PayOrder::expireTime lt now,
-                )
-            }
-            orderBy(PayOrder::id.asc())
-        }.page(1, batchSize).items
+    private fun nowMs() = kotlin.time.Clock.System.now().toEpochMilliseconds()
 
-        var closed = 0
-        for (order in expired) {
-            db.transaction {
-                val fresh = lockOrder(order.id) ?: return@transaction
-                if (fresh.status != STATUS_WAITING) return@transaction // 期间被支付/退款了
-                val done = fresh.copy(status = STATUS_CLOSED)
-                PayOrderTable.update(done)
-                events.publish(PayOrderClosedEvent(done))
-                closed++
-            }
-        }
-        if (closed > 0) log.info("pay.order.close_expired", mapOf("count" to closed))
-        return closed
+    private fun requireReady(route: Route) {
+        if (!route.platform.readyForPrepay(route.channel)) throw BadRequestException(PaymentErrorCodes.PAY_CHANNEL_UNAVAILABLE)
     }
 
-
-    /**
-     * 对账：把待支付订单拿去渠道查一次，渠道说已支付就补推进。
-     *
-     * 只处理已经等了一会儿的订单（[settleGraceMillis]）：刚下单的用户可能正在付款页上，
-     * 立刻去查只会得到"未支付"，白费一次渠道调用。
-     *
-     * 沙箱渠道的 queryOrder 返回 null（那边没有可查的真相），因此会被自动跳过。
-     *
-     * @return 本轮补回的订单数
-     */
-    suspend fun reconcileWaiting(
-        now: Long,
-        batchSize: Int = 100,
-        settleGraceMillis: Long = 2 * 60 * 1000,
-    ): Int {
-        val waiting = PayOrderTable.query {
-            where {
-                and(
-                    PayOrder::status eq STATUS_WAITING,
-                    PayOrder::createdAt lt (now - settleGraceMillis),
-                )
-            }
-            orderBy(PayOrder::id.asc())
-        }.page(1, batchSize).items
-
-        var recovered = 0
-        for (order in waiting) {
-            val route = resolveRoute(order.channelCode) ?: continue
-            val state = try {
-                platformCall(route, "query") { route.platform.queryOrder(order.merchantOrderId, route.channel) }
-            } catch (e: kotlin.coroutines.cancellation.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                // 渠道抖动不该中断整批：记下继续，下一轮再试
-                log.warn("pay.order.reconcile.failed", mapOf("id" to order.id, "err" to (e.message ?: "")))
-                null
-            } ?: continue
-
-            if (state.state == PlatformOrderState.SUCCESS && state.paidAt != null &&
-                amountMatches(order, state, route.platform.sandbox, "reconcile")
-            ) {
-                if (updateSuccess(order.id, state.platformOrderNo, state.paidAt) == PaidTransition.APPLIED) recovered++
-            }
-        }
-        return recovered
+    private fun deadline(requested: Long?): Long {
+        val now = nowMs()
+        if (requested != null && requested <= now) throw BadRequestException(PaymentErrorCodes.PAY_ORDER_EXPIRED)
+        return requested ?: (now + 30 * 60_000L)
     }
 
+    suspend fun recordSandboxReceipt(merchant: String, channel: String): Boolean {
+        if (resolveRoute(channel)?.platform?.sandbox != true) return false
+        val id = PayOrderTable.oneWhere { PayOrder::merchantOrderId eq merchant }?.id ?: return false
+        return db.transaction {
+            val order = lockOrder(id) ?: return@transaction false
+            if (order.channelCode != channel) return@transaction false
+            if (order.status == STATUS_SUCCESS) return@transaction true
+            val receipt = db.fetchAll("SELECT amount FROM finance_sandbox_receipts WHERE order_id=:id",
+                mapOf("id" to id)).firstOrNull()
+            if (receipt != null) return@transaction order.status == STATUS_WAITING && receipt.long("amount") == order.price
+            val now = nowMs()
+            if (order.status != STATUS_WAITING || (order.expireTime ?: Long.MAX_VALUE) <= now) return@transaction false
+            db.execute("INSERT INTO finance_sandbox_receipts(order_id,paid_at,amount) VALUES (:id,:ts,:amount) " +
+                "ON CONFLICT (order_id) DO NOTHING", mapOf("id" to id, "ts" to now, "amount" to order.price))
+            true
+        }
+    }
 
-    /** 单笔同步的结果。status：PAID 本次确认已付并入账 / ALREADY_FINAL 订单已不是待支付 / WAITING 平台说还没付 /
-     *  UNSUPPORTED 该渠道不支持查单（沙箱、多数四方）/ QUERY_FAILED 查单出错 / AMOUNT_MISMATCH 平台已付但金额不符。 */
+    private suspend fun closeLocked(id: Long, cutoff: Long): SyncResult {
+        val order = lockOrder(id) ?: return SyncResult(id, "NOT_FOUND", -1)
+        if (order.status != STATUS_WAITING) return SyncResult(id, "ALREADY_FINAL", order.status)
+        if ((order.expireTime ?: Long.MAX_VALUE) > cutoff) return SyncResult(id, "WAITING", order.status)
+        val done = order.copy(status = STATUS_CLOSED)
+        PayOrderTable.update(done)
+        WalletRechargePaidListener.parse(order.merchantOrderId)?.let { rechargeId ->
+            db.execute("UPDATE finance_wallet_recharges SET pay_status=:closed, updated_at=:now " +
+                "WHERE id=:rid AND pay_order_id=:oid AND pay_status=0 AND pay_channel_code=:channel AND pay_price=:price",
+                mapOf("closed" to finance.wallet.PayWalletRechargeStateMachine.PAY_STATUS_CLOSED,
+                    "now" to nowMs(), "rid" to rechargeId, "oid" to id,
+                    "channel" to order.channelCode.orEmpty(), "price" to order.price))
+        }
+        events.publish(PayOrderClosedEvent(done))
+        return SyncResult(id, "CLOSED", done.status)
+    }
+
+    private suspend fun sandboxCheck(order: PayOrder, expiry: Long?): SyncResult = db.transaction {
+        val id = order.id
+        val fresh = lockOrder(id) ?: return@transaction SyncResult(id, "NOT_FOUND", -1)
+        if (fresh.status != STATUS_WAITING) return@transaction SyncResult(id, "ALREADY_FINAL", fresh.status)
+        val receipt = db.fetchAll("SELECT amount,paid_at FROM finance_sandbox_receipts WHERE order_id=:id",
+            mapOf("id" to id)).firstOrNull()
+        when {
+            receipt == null && expiry != null -> closeLocked(id, expiry)
+            receipt == null -> SyncResult(id, "WAITING", fresh.status)
+            receipt.long("amount") != fresh.price -> SyncResult(id, "AMOUNT_MISMATCH", fresh.status)
+            updateSuccess(id, "SANDBOX-${fresh.channelCode}-${fresh.merchantOrderId}", receipt.long("paid_at")) ==
+                PaidTransition.APPLIED -> SyncResult(id, "PAID", STATUS_SUCCESS)
+            else -> SyncResult(id, "QUERY_FAILED", fresh.status)
+        }
+    }
+
+    suspend fun syncOrder(id: Long): SyncResult = checked(id, null)
+
+    private suspend fun checked(id: Long, expiry: Long?): SyncResult {
+        val result = try {
+            checkOrder(id, expiry)
+        } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            log.warn("pay.order.check.failed", mapOf("id" to id, "type" to e::class.simpleName.orEmpty()))
+            SyncResult(id, "QUERY_FAILED", STATUS_WAITING)
+        }
+        if (result.status !in setOf("NOT_FOUND", "ALREADY_FINAL")) {
+            db.execute("INSERT INTO finance_order_checks(order_id,checked_at,result) VALUES (:id,:ts,:result) " +
+                "ON CONFLICT (order_id) DO UPDATE SET attempts=finance_order_checks.attempts+1, " +
+                "checked_at=excluded.checked_at,result=excluded.result WHERE finance_order_checks.checked_at<=excluded.checked_at",
+                mapOf("id" to id, "ts" to nowMs(), "result" to result.status))
+        }
+        return result
+    }
+
+    // Least recently attempted first so a failing channel cannot starve the next page.
+    private suspend fun batch(cutoff: Long, size: Int, expiry: Boolean): Int {
+        val field = if (expiry) "expire_time" else "created_at"
+        val rows = db.fetchAll("SELECT o.id FROM finance_orders o LEFT JOIN finance_order_checks c ON c.order_id=o.id " +
+            "WHERE o.status=0 AND o.$field<=:ts ORDER BY c.checked_at NULLS FIRST,o.id LIMIT :n",
+            mapOf("ts" to cutoff, "n" to size.coerceIn(1, 500)))
+        return rows.count {
+            val result = checked(it.long("id"), if (expiry) cutoff else null)
+            result.status == (if (expiry) "CLOSED" else "PAID")
+        }
+    }
+
+    suspend fun closeExpired(now: Long, batchSize: Int = 200) = batch(now, batchSize, true)
+
+    suspend fun reconcileWaiting(now: Long, batchSize: Int = 100, settleGraceMillis: Long = 120_000L) =
+        batch(now - settleGraceMillis, batchSize, false)
+
+
+    /** Single order check. Unconfirmed results never authorize credit or local closure. */
     @kotlinx.serialization.Serializable
     data class SyncResult(val id: Long, val status: String, val orderStatus: Int, val message: String? = null)
 
@@ -403,20 +425,25 @@ class PayOrderLogic(
      * 刻意**没有**「手动标记已支付」：没有平台凭证就改订单状态，等于后台可以凭空发钱。线下收款由业务方自己的
      * 手动入账功能处理（如网关的手动充值），不经过支付订单。
      */
-    suspend fun syncOrder(id: Long): SyncResult {
+    private suspend fun checkOrder(id: Long, expiry: Long?): SyncResult {
         val order = PayOrderTable.get(id) ?: return SyncResult(id, "NOT_FOUND", -1)
         if (order.status != STATUS_WAITING) return SyncResult(id, "ALREADY_FINAL", order.status)
         val route = resolveRoute(order.channelCode)
             ?: return SyncResult(id, "QUERY_FAILED", order.status, "channel ${order.channelCode} is not usable")
-        val state = try {
-            platformCall(route, "query") { route.platform.queryOrder(order.merchantOrderId, route.channel) }
-        } catch (e: kotlin.coroutines.cancellation.CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            log.warn("pay.order.sync.failed", mapOf("id" to order.id, "err" to (e.message ?: "")))
-            return SyncResult(id, "QUERY_FAILED", order.status, e.message)
-        } ?: return SyncResult(id, "UNSUPPORTED", order.status)
-        if (state.state != PlatformOrderState.SUCCESS || state.paidAt == null) return SyncResult(id, "WAITING", order.status)
+        if (route.platform.sandbox) return sandboxCheck(order, expiry)
+        val state = platformCall(route, "query") { route.platform.queryOrder(order.merchantOrderId, route.channel) }
+            ?: return SyncResult(id, "QUERY_FAILED", order.status)
+        if (state.merchantOrderId != order.merchantOrderId) return SyncResult(id, "QUERY_FAILED", order.status)
+        if (state.state != PlatformOrderState.SUCCESS) {
+            if (expiry == null) return SyncResult(id, "WAITING", order.status)
+            val confirmed = (route.platform is channel.AlipayPayPlatform && state.state == PlatformOrderState.CLOSED) ||
+                (state.state == PlatformOrderState.WAITING && platformCall(route, "close") {
+                    route.platform.confirmClose(order.merchantOrderId, route.channel)
+                })
+            if (!confirmed) return SyncResult(id, "CLOSE_UNCONFIRMED", order.status)
+            return db.transaction { closeLocked(id, expiry) }
+        }
+        if (state.paidAt == null || state.platformOrderNo.isBlank()) return SyncResult(id, "QUERY_FAILED", order.status)
         if (!amountMatches(order, state, route.platform.sandbox, "sync")) return SyncResult(id, "AMOUNT_MISMATCH", order.status)
         if (updateSuccess(order.id, state.platformOrderNo, state.paidAt) != PaidTransition.APPLIED)
             return SyncResult(id, "ALREADY_FINAL", PayOrderTable.get(id)?.status ?: -1)

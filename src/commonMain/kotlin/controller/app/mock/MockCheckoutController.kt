@@ -38,6 +38,13 @@ class MockCheckoutController(private val payOrderLogic: PayOrderLogic) {
         response.html(checkoutPage(merchantOrderId, channelCode))
     }
 
+    @Get("/paid-without-notify")
+    suspend fun delayed(response: HttpResponse, @Query merchantOrderId: String, @Query channelCode: String) {
+        requireEnabled()
+        response.html(resultPage(payOrderLogic.recordSandboxReceipt(merchantOrderId, channelCode),
+            "模拟已付款，等待查单", merchantOrderId, delayed = true))
+    }
+
     /** 模拟支付成功：等价于真实渠道回调成功，会触发业务解锁。 */
     @Get("/pay-success")
     suspend fun paySuccess(
@@ -86,22 +93,27 @@ class MockCheckoutController(private val payOrderLogic: PayOrderLogic) {
         <h2 style="margin:0 0 16px">确认支付</h2>
         <div class="kv">订单号：${merchantOrderId.escapeHtml()}<br>渠道：${channelCode.escapeHtml()}</div>
         <a class="btn ok" href="/app/pay/mock/pay-success?merchantOrderId=${merchantOrderId.urlEncode()}&channelCode=${channelCode.urlEncode()}">支付成功</a>
+        <a class="btn fail" href="/app/pay/mock/paid-without-notify?merchantOrderId=${merchantOrderId.urlEncode()}&channelCode=${channelCode.urlEncode()}">已付款，模拟丢失回调</a>
         <a class="btn fail" href="/app/pay/mock/pay-fail?merchantOrderId=${merchantOrderId.urlEncode()}">支付失败</a>
         </div></body></html>
     """.trimIndent()
 
-    private fun resultPage(ok: Boolean, title: String, merchantOrderId: String): String = """
+    private fun resultPage(ok: Boolean, title: String, merchantOrderId: String, delayed: Boolean = false): String = """
         <!DOCTYPE html><html lang="zh"><head><meta charset="utf-8">
         <meta name="viewport" content="width=device-width,initial-scale=1">
-        <title>$title</title><style>
+        <title>模拟收银台</title><style>
         body{font-family:system-ui,-apple-system,sans-serif;margin:0;padding:24px;background:#f5f5f7;color:#1d1d1f;text-align:center}
         .card{max-width:420px;margin:80px auto;background:#fff;border-radius:16px;padding:32px}
         .icon{font-size:48px}.msg{color:#6e6e73;font-size:13px;margin-top:12px;word-break:break-all}
         </style></head><body><div class="card">
         <div class="icon">${if (ok) "✅" else "❌"}</div>
-        <h2>$title</h2>
+        <h2>${if (ok) title else "未确认支付"}</h2>
         <div class="msg">订单号：${merchantOrderId.escapeHtml()}<br>
-        ${if (ok) "业务已解锁，可返回应用查看。" else "订单保持待支付，可重新发起。"}</div>
+        ${when {
+            !ok -> "请返回应用核对订单状态。"
+            delayed -> "尚未通知应用，等待主动查单。"
+            else -> "业务已解锁，可返回应用查看。"
+        }}</div>
         </div></body></html>
     """.trimIndent()
 }

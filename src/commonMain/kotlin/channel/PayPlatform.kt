@@ -133,6 +133,12 @@ interface PayPlatform {
      */
     suspend fun parseNotify(request: PlatformNotifyRequest, channel: PayChannel): PlatformNotifyResult?
 
+    /** True only for an authenticated close acknowledgement matching this order. */
+    suspend fun confirmClose(merchantOrderId: String, channel: PayChannel): Boolean = false
+
+    /** Refuse new orders on incomplete channels, without suppressing existing callbacks. */
+    fun readyForPrepay(channel: PayChannel): Boolean = true
+
     /**
      * 主动查单。
      *

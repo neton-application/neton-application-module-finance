@@ -10,6 +10,13 @@ import kotlin.test.assertFailsWith
 import model.PayWalletRecharge
 
 class PayWalletRechargeStateMachineTest {
+    @Test
+    fun closedRechargeCannotBeCredited() {
+        val closed = paidRecharge(payStatus = PayWalletRechargeStateMachine.PAY_STATUS_CLOSED, refundStatus = 0)
+        val error = assertFailsWith<HttpException> { PayWalletRechargeStateMachine.ensureCanMarkPaid(closed) }
+        assertEquals(PaymentErrorCodes.PAY_ORDER_EXPIRED, error.message)
+    }
+
 
     @Test
     fun `mark refunded requires refund request first`() {

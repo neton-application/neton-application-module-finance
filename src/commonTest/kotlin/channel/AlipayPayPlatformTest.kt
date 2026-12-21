@@ -160,4 +160,37 @@ class AlipayPayPlatformTest {
     fun isNotSandbox() {
         assertEquals(false, platform.sandbox)
     }
+
+    private fun gateway(field: String, payload: String, signed: String = payload): AlipayPayPlatform {
+        val signature = RsaSha256.signBase64(privateKey, signed.encodeToByteArray())
+        val client = neton.http.testkit.ScriptedHttpClient().on(
+            neton.http.client.HttpClientMethod.Post, "https://openapi.alipay.com/gateway.do"
+        ) {
+            neton.http.client.HttpClientResponse(200, neton.core.http.HttpHeaders.EMPTY,
+                """{"$field":$payload,"sign":"$signature"}""")
+        }
+        return AlipayPayPlatform(client, payNotifyUrlOf("https://api.example.com"))
+    }
+
+    @Test
+    fun closeRequiresSignedAcknowledgementForSameOrder() = runBlocking {
+        val ack = """{"code":"10000","out_trade_no":"m-1"}"""
+        val field = "alipay_trade_close_response"
+        assertTrue(gateway(field, ack).confirmClose("m-1", channel()))
+        assertTrue(!gateway(field, ack).confirmClose("m-2", channel()))
+        assertTrue(!gateway(field, ack, "{}").confirmClose("m-1", channel()))
+        assertTrue(!gateway(field, ack.replace("10000", "40004")).confirmClose("m-1", channel()))
+    }
+
+    @Test
+    fun signedQueryChecksIdentityStateAndAmount() = runBlocking {
+        val field = "alipay_trade_query_response"
+        val paid = """{"code":"10000","out_trade_no":"m-1","trade_no":"a1","trade_status":"TRADE_SUCCESS","total_amount":"10.01"}"""
+        assertEquals(1001L, gateway(field, paid).queryOrder("m-1", channel())?.paidAmount)
+        assertNull(gateway(field, paid).queryOrder("m-2", channel()))
+        assertNull(gateway(field, paid.replace("TRADE_SUCCESS", "UNKNOWN")).queryOrder("m-1", channel()))
+        assertNull(gateway(field, paid, "{}").queryOrder("m-1", channel()))
+        assertTrue(!platform.readyForPrepay(channel()))
+        assertTrue(gateway(field, paid).readyForPrepay(channel()))
+    }
 }

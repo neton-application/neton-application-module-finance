@@ -43,6 +43,12 @@ class AlipayPayPlatform(
 
     override val platformCode: String = PLATFORM_CODE
 
+    override fun readyForPrepay(channel: PayChannel): Boolean = runCatching {
+        val cfg = config(channel)
+        cfg.serverUrl.startsWith("https://") && notifyUrlOf(channel).startsWith("https://") &&
+            cfg.appId.isNotBlank() && cfg.privateKey.isNotBlank() && cfg.alipayPublicKey.isNotBlank()
+    }.getOrDefault(false)
+
     override suspend fun prepay(order: PayOrder, channel: PayChannel): PrepayResult {
         val cfg = config(channel)
         val biz = buildJsonObject {
@@ -114,13 +120,21 @@ class AlipayPayPlatform(
         )
     }
 
+    override suspend fun confirmClose(merchantOrderId: String, channel: PayChannel): Boolean {
+        val biz = buildJsonObject { put("out_trade_no", merchantOrderId) }.toString()
+        val verified = post(config(channel), "alipay.trade.close", biz, "alipay_trade_close_response")
+        return verified?.get("out_trade_no")?.jsonPrimitive?.contentOrNull == merchantOrderId
+    }
+
     override suspend fun queryOrder(merchantOrderId: String, channel: PayChannel): PlatformNotifyResult? {
         val cfg = runCatching { config(channel) }.getOrNull() ?: return null
         val biz = buildJsonObject { put("out_trade_no", merchantOrderId) }.toString()
         val response = post(cfg, METHOD_QUERY, biz, "alipay_trade_query_response") ?: return null
         if (response["out_trade_no"]?.jsonPrimitive?.contentOrNull != merchantOrderId) return null
 
-        val state = stateOf(response["trade_status"]?.jsonPrimitive?.contentOrNull)
+        val status = response["trade_status"]?.jsonPrimitive?.contentOrNull
+        if (status !in setOf("WAIT_BUYER_PAY", "TRADE_SUCCESS", "TRADE_FINISHED", "TRADE_CLOSED")) return null
+        val state = stateOf(status)
         return PlatformNotifyResult(
             merchantOrderId = merchantOrderId,
             platformOrderNo = response["trade_no"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }

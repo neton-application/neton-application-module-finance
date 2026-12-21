@@ -7,6 +7,7 @@ import model.PayWalletRecharge
 internal object PayWalletRechargeStateMachine {
     const val PAY_STATUS_PENDING = 0
     const val PAY_STATUS_PAID = 1
+    const val PAY_STATUS_CLOSED = 2
 
     const val REFUND_STATUS_NONE = 0
     const val REFUND_STATUS_REQUESTED = 1
@@ -16,6 +17,7 @@ internal object PayWalletRechargeStateMachine {
         if (recharge.payStatus == PAY_STATUS_PAID) {
             return
         }
+        if (recharge.payStatus != PAY_STATUS_PENDING) walletConflict(PaymentErrorCodes.PAY_ORDER_EXPIRED)
         if (recharge.refundStatus != REFUND_STATUS_NONE) {
             walletConflict(PaymentErrorCodes.WALLET_RECHARGE_REFUND_IN_PROGRESS)
         }
