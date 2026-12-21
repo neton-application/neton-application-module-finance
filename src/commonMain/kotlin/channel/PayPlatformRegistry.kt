@@ -54,6 +54,7 @@ class PayPlatformRegistry(platforms: List<PayPlatform>) {
                 SandboxPayPlatform(notifyUrlOf),
                 // 直连：支付宝
                 AlipayPayPlatform(http, notifyUrlOf, returnUrlOf),
+                WechatPayPlatform(http, notifyUrlOf),
             ) +
                 // 同一套四方协议服务多家平台，各挂各的网关与商户号；
                 // 只传 notifyUrlOf：SifangPayPlatform 的下单参数里没有跳回地址这个字段

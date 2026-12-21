@@ -1,0 +1,10 @@
+[Unit]
+Description=Reconcile the previous Beijing day after bill publication
+
+[Timer]
+OnCalendar=*-*-* 11,15:15:00 Asia/Shanghai
+Persistent=true
+Unit=privchat-finance-bills.service
+
+[Install]
+WantedBy=timers.target

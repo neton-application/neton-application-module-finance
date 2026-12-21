@@ -42,6 +42,7 @@ class PayWalletRechargeController(
      */
     @Post("/submit")
     suspend fun submit(
+        http: neton.core.http.HttpRequest,
         identity: Identity,
         @Query rechargeId: Long,
         /** 支付通道码，取自 `/app/pay/channel/list`。 */
@@ -57,7 +58,7 @@ class PayWalletRechargeController(
         if (recharge.payStatus == finance.wallet.PayWalletRechargeStateMachine.PAY_STATUS_CLOSED) throw neton.core.http.BadRequestException(PaymentErrorCodes.PAY_ORDER_EXPIRED)
         if (recharge.payStatus != 0) throw neton.core.http.BadRequestException(PaymentErrorCodes.WALLET_RECHARGE_ALREADY_PAID)
 
-        return payOrderLogic.submitRecharge(rechargeId, wallet.id, channelCode)
+        return payOrderLogic.submitRecharge(rechargeId, wallet.id, channelCode, channel.payerIp(http.clientAddress))
     }
 
     @Get("/page")

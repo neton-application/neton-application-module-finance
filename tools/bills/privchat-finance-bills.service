@@ -1,0 +1,17 @@
+[Unit]
+Description=Download and reconcile PrivChat merchant statements
+After=network-online.target
+ConditionPathExists=/etc/privchat/finance-bills.json
+ConditionPathExists=/etc/privchat/finance-bills.env
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/privchat/finance-bills.env
+ExecStart=/usr/local/libexec/privchat-finance-bills -config /etc/privchat/finance-bills.json
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+CapabilityBoundingSet=
+TimeoutStartSec=15min

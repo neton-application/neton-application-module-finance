@@ -23,6 +23,7 @@ data class PayOrder(
     val expireTime: Long? = null,
     val successTime: Long? = null,
     val notifyTime: Long? = null,
+    val feeRateBps: Int? = null,
     @CreatedAt
     val createdAt: Long? = null,
     @UpdatedAt

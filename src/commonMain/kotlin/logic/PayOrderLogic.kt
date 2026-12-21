@@ -138,11 +138,11 @@ class PayOrderLogic(
         val route = resolveRoute(order.channelCode)
             ?: throw BadRequestException(PaymentErrorCodes.PAY_CHANNEL_UNAVAILABLE)
         requireReady(route)
-        return prepay(PayOrderTable.insert(order.copy(status = STATUS_WAITING, expireTime = deadline(order.expireTime))), route)
+        return prepay(PayOrderTable.insert(order.copy(feeRateBps = route.channel.feeRate, status = STATUS_WAITING, expireTime = deadline(order.expireTime))), route)
     }
 
     /** Reserve one order before calling the gateway. A sandbox checkout can be reopened safely. */
-    internal suspend fun submitRecharge(id: Long, walletId: Long, channel: String): PrepayVO {
+    internal suspend fun submitRecharge(id: Long, walletId: Long, channel: String, ip: String? = null): PrepayVO {
         finance.FinanceAccess.check(finance.Feature.RECHARGE)
         val route = resolveRoute(channel) ?: throw BadRequestException(PaymentErrorCodes.PAY_CHANNEL_UNAVAILABLE)
         requireReady(route)
@@ -163,7 +163,7 @@ class PayOrderLogic(
             }
             if (recharge.payOrderId != null) walletConflict(PaymentErrorCodes.WALLET_RECHARGE_ORDER_MISMATCH)
             val created = PayOrderTable.insert(PayOrder(merchantOrderId = merchant, subject = "钱包充值",
-                price = recharge.payPrice, channelCode = channel, status = STATUS_WAITING, expireTime = deadline(null)))
+                price = recharge.payPrice, channelCode = channel, userIp = ip, feeRateBps = route.channel.feeRate, status = STATUS_WAITING, expireTime = deadline(null)))
             PayWalletRechargeTable.update(recharge.copy(payOrderId = created.id, payChannelCode = channel))
             created
         }
@@ -215,6 +215,8 @@ class PayOrderLogic(
     }
 
     /** 回调应答内容，交由渠道决定；渠道不可用时给一个通用失败回执。 */
+    suspend fun isWechat(code: String) = PayChannelTable.oneWhere { PayChannel::code eq code }?.platformCode == "wechatpay"
+
     suspend fun ackBody(channelCode: String, accepted: Boolean): String =
         resolveRoute(channelCode)?.platform?.ackBody(accepted) ?: "fail"
 
@@ -436,7 +438,7 @@ class PayOrderLogic(
         if (state.merchantOrderId != order.merchantOrderId) return SyncResult(id, "QUERY_FAILED", order.status)
         if (state.state != PlatformOrderState.SUCCESS) {
             if (expiry == null) return SyncResult(id, "WAITING", order.status)
-            val confirmed = (route.platform is channel.AlipayPayPlatform && state.state == PlatformOrderState.CLOSED) ||
+            val confirmed = ((route.platform is channel.AlipayPayPlatform || route.platform is channel.WechatPayPlatform) && state.state == PlatformOrderState.CLOSED) ||
                 (state.state == PlatformOrderState.WAITING && platformCall(route, "close") {
                     route.platform.confirmClose(order.merchantOrderId, route.channel)
                 })

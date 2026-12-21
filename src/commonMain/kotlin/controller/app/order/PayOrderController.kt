@@ -20,14 +20,14 @@ class PayOrderController(private val payOrderLogic: PayOrderLogic) {
     }
 
     @Post("/submit")
-    suspend fun submit(@Body request: PayOrderSubmitRequest): PayOrderLogic.PrepayVO {
+    suspend fun submit(http: neton.core.http.HttpRequest, @Body request: PayOrderSubmitRequest): PayOrderLogic.PrepayVO {
         val order = PayOrder(
             merchantOrderId = request.merchantOrderId,
             subject = request.subject,
             body = request.body,
             price = request.price,
             channelCode = request.channelCode,
-            userIp = request.userIp,
+            userIp = channel.payerIp(http.clientAddress),
             expireTime = request.expireTime
         )
         return payOrderLogic.submit(order)
