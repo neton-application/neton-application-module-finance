@@ -89,6 +89,35 @@ class WalletWithdrawDbSmokeTest {
         }
     }
 
+    // Use tests/wallet_records.sql in a disposable database.
+    @Test
+    fun walletRecordsSmoke() {
+        if (getEnv("WALLET_RECORDS_SMOKE") != "1") return
+        require(!getEnv("WALLET_DB_URI").isNullOrBlank())
+        SmokeDatabase.ensure()
+        runBlocking {
+            val api = controller.admin.wallet.WalletRecordController(PayWalletLogic(NoopLogger))
+            val first = api.transactions(pageSize = 1)
+            assertEquals(2L, first.total)
+            assertEquals(-250L, first.list.single().price)
+            assertEquals("91", first.list.single().userId)
+            assertEquals("9007199254740993", first.list.single().bizId)
+            assertEquals(1000L, api.transactions(pageNo = 2, pageSize = 1).list.single().balance)
+            assertEquals("71", api.transactions(userId = 91, bizType = 1, bizId = 51).list.single().id)
+            assertTrue(api.transactions(userId = 91, walletId = 42).list.isEmpty())
+            assertTrue(api.transactions(userId = 92).list.isEmpty())
+            assertTrue(api.recharges(userId = 92).list.isEmpty())
+            val paid = api.recharges(walletId = 41, userId = 91, payStatus = 1, refundStatus = 0,
+                id = 51, payOrderId = 61).list.single()
+            assertEquals(1000L, paid.totalPrice)
+            assertEquals(100L, paid.bonusPrice)
+            assertEquals(900L, paid.payPrice)
+            assertEquals("52", api.recharges(payStatus = 0).list.single().id)
+            assertEquals(500L, api.recharges(refundStatus = 2).list.single().refundTotalPrice)
+            assertTrue(api.recharges(payOrderId = 61, refundStatus = 2).list.isEmpty())
+        }
+    }
+
     @Test
     fun moneyChainSmoke() {
         if (getEnv("WALLET_DB_SMOKE") != "1") return  // 普通测试跳过

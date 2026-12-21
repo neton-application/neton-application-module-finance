@@ -33,3 +33,16 @@ grants from redundant query buttons to their matching pages. Apply the complete
 migration sequence on new installations. To verify it on an empty disposable
 PostgreSQL database, run `psql -X -v ON_ERROR_STOP=1 -d <test_db> -f tests/payment_menus.sql`
 from the payment checkout with the system module alongside it.
+
+V005 promotes the existing wallet transaction query button to a page without
+changing its ID or grants. Recharge order lookup uses a separate read-only
+permission, `pay:wallet-recharge:query`, granted initially to super_admin.
+Neither query grants payment confirmation or refund actions. Both admin GET
+routes under `/admin/pay/wallet-record/` return IDs as strings. The transactions
+route supports userId, walletId, bizType and bizId. The recharges route supports
+userId, walletId, id, payOrderId, payStatus and refundStatus. Both take pageNo
+and pageSize (maximum 100). User and wallet filters must match the same wallet.
+
+For the data test, load `tests/wallet_records.sql` with psql in a separate empty
+PostgreSQL database. Set WALLET_DB_URI to that database and WALLET_RECORDS_SMOKE=1
+when running the native walletRecordsSmoke test.

@@ -43,4 +43,24 @@ BEGIN
        OR (SELECT count(DISTINCT icon) FROM system_menus WHERE component LIKE 'pay/%' AND icon LIKE 'lucide:%') <> 9
     THEN RAISE EXCEPTION 'Balance placement or payment icons incorrect'; END IF;
 END $$;
+-- Preserve an existing reader of the embedded wallet history, without granting recharge access.
+INSERT INTO system_role_menus (role_id, menu_id, created_at)
+SELECT r.id,m.id,1 FROM system_roles r CROSS JOIN system_menus m
+WHERE r.code='fixture_reader' AND m.permission='pay:wallet-transaction:query';
+\ir ../sql/postgresql/V005__wallet_records.sql
+\ir ../sql/postgresql/V005__wallet_records.sql
+DO $$
+BEGIN
+    IF (SELECT array_agg(m.path::text ORDER BY m.sort) FROM system_menus m JOIN system_menus w ON m.parent_id=w.id
+        WHERE w.path='wallet' AND m.type=2 AND m.status=1 AND m.visible) IS DISTINCT FROM
+        ARRAY['balance','transaction','recharge','recharge-package','freeze']
+    OR (SELECT count(*) FROM system_menus WHERE permission='pay:wallet-transaction:query') <> 1
+    OR (SELECT array_agg(m.permission::text ORDER BY m.permission) FROM system_roles r
+        JOIN system_role_menus g ON g.role_id=r.id JOIN system_menus m ON m.id=g.menu_id
+        WHERE r.code='fixture_reader') IS DISTINCT FROM ARRAY['pay:wallet-transaction:query','pay:wallet:query']
+    OR (SELECT count(*) FROM system_roles r JOIN system_role_menus g ON g.role_id=r.id
+        JOIN system_menus m ON m.id=g.menu_id WHERE r.code='super_admin' AND m.type=2 AND
+        m.permission IN ('pay:wallet-transaction:query','pay:wallet-recharge:query')) <> 2
+    THEN RAISE EXCEPTION 'Invalid wallet record menus or grants'; END IF;
+END $$;
 ROLLBACK;

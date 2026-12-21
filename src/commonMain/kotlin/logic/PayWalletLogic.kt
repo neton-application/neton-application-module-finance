@@ -403,16 +403,23 @@ class PayWalletLogic(
             if (size > 0) ((result.total + size - 1) / size).toInt() else 0)
     }
 
+    suspend fun ownersForWallets(ids: List<Long>): Map<Long, Long> =
+        if (ids.isEmpty()) emptyMap() else PayWalletTable.query {
+            where { PayWallet::id `in` ids }
+        }.list().associate { it.id to it.userId }
+
     suspend fun pageTransactions(
         page: Int,
         size: Int,
         walletId: Long? = null,
-        bizType: Int? = null
+        bizType: Int? = null,
+        bizId: Long? = null,
     ): PageResponse<PayWalletTransaction> {
         val result = PayWalletTransactionTable.query {
             where {
                 and(
                     whenPresent(walletId) { PayWalletTransaction::walletId eq it },
+                    whenPresent(bizId) { PayWalletTransaction::bizId eq it },
                     whenPresent(bizType) { PayWalletTransaction::bizType eq it }
                 )
             }
@@ -452,12 +459,18 @@ class PayWalletLogic(
         page: Int,
         size: Int,
         walletId: Long? = null,
-        payStatus: Int? = null
+        payStatus: Int? = null,
+        refundStatus: Int? = null,
+        id: Long? = null,
+        payOrderId: Long? = null,
     ): PageResponse<PayWalletRecharge> {
         val result = PayWalletRechargeTable.query {
             where {
                 and(
                     whenPresent(walletId) { PayWalletRecharge::walletId eq it },
+                    whenPresent(id) { PayWalletRecharge::id eq it },
+                    whenPresent(payOrderId) { PayWalletRecharge::payOrderId eq it },
+                    whenPresent(refundStatus) { PayWalletRecharge::refundStatus eq it },
                     whenPresent(payStatus) { PayWalletRecharge::payStatus eq it }
                 )
             }
