@@ -33,6 +33,11 @@ object FinanceRuntimeBootstrap {
         if (features.jobs) {
             ctx.get(MutableJobRegistry::class).registerAll(listOf(
                 JobDefinition(
+                    id = "finance-refund-notices", schedule = JobSchedule.FixedRate(10_000L),
+                    mode = ExecutionMode.SINGLE_NODE, lockTtlMs = 60_000L, enabled = true,
+                    factory = { job.RefundNoticeJob(logs.get("job.RefundNoticeJob"), it) },
+                ),
+                JobDefinition(
                     id = "pay-order-expiry", schedule = JobSchedule.Cron("*/5 * * * *"),
                     mode = ExecutionMode.SINGLE_NODE, lockTtlMs = 300000L, enabled = true,
                     factory = { job.PayOrderExpiryJob(logs.get("job.PayOrderExpiryJob"), it) },

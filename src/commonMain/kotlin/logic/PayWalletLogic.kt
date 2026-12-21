@@ -617,6 +617,10 @@ class PayWalletLogic(
                 VALUES (:id,:outcome,:actor,:amount,:ledger,:credit,:ts)""",
                 mapOf("id" to id,"outcome" to (if (total==due) "COLLECTED" else "PARTIAL"),
                     "actor" to actor,"amount" to amount,"ledger" to entry.id,"credit" to creditId,"ts" to now))
+            db.execute("""INSERT INTO finance_refund_notices(ledger_id,refund_id,user_id,amount,remaining,created_at)
+                VALUES (:ledger,:refund,:user,:amount,:remaining,:ts)""",
+                mapOf("ledger" to entry.id,"refund" to id,"user" to wallet.userId,
+                    "amount" to amount,"remaining" to due-total,"ts" to now))
         }
     }
 
