@@ -374,6 +374,11 @@ class PayWalletLogic(
         }.list().map { m -> m.id }
     }
 
+    suspend fun walletsForUsers(userIds: List<Long>): Map<Long, PayWallet> =
+        if (userIds.isEmpty()) emptyMap() else PayWalletTable.query {
+            where { PayWallet::userId `in` userIds }
+        }.list().associateBy { it.userId }
+
     suspend fun pageWallets(
         page: Int,
         size: Int,

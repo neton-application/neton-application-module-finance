@@ -65,6 +65,30 @@ class WalletWithdrawDbSmokeTest {
     private val TEST_UID = 990000001L
     private val OTHER_UID = 990000002L
 
+    // Disposable fixture: user 91 has a zero-balance wallet, user 92 has no wallet.
+    @Test
+    fun walletUserPageSmoke() {
+        if (getEnv("WALLET_USER_PAGE_SMOKE") != "1") return
+        require(!getEnv("WALLET_DB_URI").isNullOrBlank())
+        SmokeDatabase.ensure()
+        runBlocking {
+            val wallets = PayWalletLogic(NoopLogger)
+            val accounts = logic.AccountLogic(NoopLogger, neton.database.dbContext())
+            val api = controller.admin.wallet.PayWalletController(wallets, accounts)
+            val first = api.pageByUser(pageSize = 1, username = "wallet_fixture")
+            assertEquals(2L, first.total.toLong())
+            assertEquals("92", first.list.single().userId)
+            assertTrue(!first.list.single().opened)
+            assertNull(first.list.single().wallet)
+            val second = api.pageByUser(pageNo = 2, pageSize = 1, username = "wallet_fixture")
+            assertTrue(second.list.single().opened)
+            assertEquals(0L, assertNotNull(second.list.single().wallet).balance)
+            assertTrue(api.pageByUser(userId = "invalid").list.isEmpty())
+            assertTrue(api.pageByUser(userId = "91", username = "fixture_new").list.isEmpty())
+            assertNull(wallets.getWalletByUserId(92))
+        }
+    }
+
     @Test
     fun moneyChainSmoke() {
         if (getEnv("WALLET_DB_SMOKE") != "1") return  // 普通测试跳过

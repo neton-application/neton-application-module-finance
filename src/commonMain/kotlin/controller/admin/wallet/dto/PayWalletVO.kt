@@ -18,6 +18,7 @@ data class PayWalletVO(
     val totalRecharge: Long? = null,
     val freezePrice: Long? = null,
     val createdAt: Long? = null,
+    val updatedAt: Long? = null,
     /**
      * 账户是否处于冻结中（司法冻结 ACTIVE 且未到期）。
      *
@@ -26,4 +27,12 @@ data class PayWalletVO(
      * 解冻入口，缺字段与 false 同义。前端仍做了兜底，不依赖这一点。
      */
     val accountFrozen: Boolean = false,
+)
+
+@Serializable
+data class WalletUserVO(
+    val userId: String,
+    val username: String?,
+    val opened: Boolean,
+    val wallet: PayWalletVO?,
 )
